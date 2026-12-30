@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<title>Tests: thitronik-card</title>
+<pre id="out">läuft …</pre>
+<div id="stage" style="width:360px"></div>
+<script type="module">
+const lines = [];
+let failed = 0;
+const eq = (a, b, msg = "") => {
+  const x = JSON.stringify(a), y = JSON.stringify(b);
+  if (x !== y) throw new Error(`${msg} erwartet ${y}, erhalten ${x}`);
+};
+const test = async (name, fn) => {
+  try { await fn(); lines.push(`ok    ${name}`); }
+  catch (e) { failed++; lines.push(`FEHLER ${name}: ${e.message}`); }
+};
+const done = () => {
+  document.getElementById("out").textContent =
+    lines.join("\n") + `\n\nERGEBNIS: ${lines.length - failed} ok, ${failed} fehlgeschlagen`;
+};
+
+try {
+  const { DOORS, WINDOWS, readState, resolveDoors, computeModel } = await import("../thitronik-card.js");
+  const st = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { entity_id: k, state: v, attributes: {} }]));
+  const own = { driver: "b.d", passenger: "b.p", sliding: "b.s", rear: "b.r" };
+  const doors = (cfg, states) => resolveDoors({ door_any: "b.any", doors: cfg }, st(states));
+
+  await test("readState: on/off/unbekannt", () => {
+    const s = st({ a: "on", b: "off", c: "unknown", d: "unavailable" });
+    eq(["a", "b", "c", "d", "fehlt", undefined, ""].map((e) => readState(s, e)),
+      ["on", "off", null, null, null, null, null]);
+  });
+  await test("Regel 1: eigener Sensor hat Vorrang vor Sammelmeldung", () =>
+    eq(doors({ sliding: "b.s" }, { "b.any": "off", "b.s": "on" }),
+      { driver: "closed", passenger: "closed", sliding: "open", rear: "closed" }));
+  await test("Regel 2: Sammelmeldung aus = geschlossen", () =>
+    eq(doors({}, { "b.any": "off" }), { driver: "closed", passenger: "closed", sliding: "closed", rear: "closed" }));
+  await test("Regel 2: gestörter eigener Sensor fällt auf Sammelmeldung zurück", () =>
+    eq(doors({ driver: "b.d" }, { "b.any": "off", "b.d": "unavailable" }).driver, "closed"));
+  await test("Regel 3: unerklärte Meldung = Türen ohne Sensor möglich", () =>
+    eq(doors({ sliding: "b.s" }, { "b.any": "on", "b.s": "off" }),
+      { driver: "possible", passenger: "possible", sliding: "closed", rear: "possible" }));
+  await test("Regel 3: Widerspruch bei vier Sensoren = alle möglich", () =>
+    eq(doors(own, { "b.any": "on", "b.d": "off", "b.p": "off", "b.s": "off", "b.r": "off" }),
+      { driver: "possible", passenger: "possible", sliding: "possible", rear: "possible" }));
+  await test("Regel 4: erklärte Meldung = übrige Türen unbekannt", () =>
+    eq(doors({ sliding: "b.s", rear: "b.r" }, { "b.any": "on", "b.s": "on", "b.r": "off" }),
+      { driver: "unknown", passenger: "unknown", sliding: "open", rear: "closed" }));
+  await test("Regel 5: keine Sammelmeldung = unbekannt", () => {
+    eq(doors({ rear: "b.r" }, { "b.any": "unavailable", "b.r": "off" }),
+      { driver: "unknown", passenger: "unknown", sliding: "unknown", rear: "closed" });
+    eq(resolveDoors({}, {}).driver, "unknown");
+  });
+  await test("Fenster ohne Sensor ist unbekannt, nie geschlossen", () => {
+    const m = computeModel({ windows: { roof: "w.1", left_rear: "w.2" } }, st({ "w.1": "on", "w.2": "off" }));
+    eq([m["windows.roof"].state, m["windows.left_rear"].state, m["windows.left_front"].state], ["open", "closed", "unknown"]);
+  });
+  await test("Tür ohne Sensor verweist auf die Sammelmeldung", () => {
+    const m = computeModel({ door_any: "b.any", doors: { rear: "b.r" } }, {});
+    eq([m["doors.driver"].entity, m["doors.rear"].entity], ["b.any", "b.r"]);
+  });
+
+  // --- Darstellung
+  const stage = document.getElementById("stage");
+  const full = {
+    locked: "s.l", armed: "s.a", ignition: "s.i", door_any: "b.any",
+    doors: own, windows: Object.fromEntries(Object.keys(WINDOWS).map((k) => [k, `w.${k}`])),
+  };
+  const parts = [...Object.keys(DOORS).map((k) => [`doors.${k}`, own[k]]), ...Object.keys(WINDOWS).map((k) => [`windows.${k}`, `w.${k}`])];
+  const all = (over = {}) => st({
+    "s.l": "on", "s.a": "on", "s.i": "off", "b.any": "off",
+    ...Object.fromEntries(parts.map(([, e]) => [e, "off"])), ...over,
+  });
+  const make = (cfg, states) => {
+    stage.innerHTML = "";
+    const c = document.createElement("thitronik-card");
+    c.setConfig({ type: "custom:thitronik-card", ...cfg });
+    c.hass = { states };
+    stage.append(c);
+    return c;
+  };
+  const q = (c, p) => c.shadowRoot.querySelector(`[data-part="${p}"]`);
+
+  await test("12 Öffnungen, jede reagiert einzeln", () => {
+    eq(parts.length, 12);
+    const c = make(full, all());
+    for (const [p, e] of parts) {
+      c.hass = { states: all({ [e]: "on" }) };
+      const open = [...c.shadowRoot.querySelectorAll('.part[data-state="open"]')].map((n) => n.dataset.part);
+      eq(open, [p]);
+    }
+  });
+  await test("Antippen und Eingabetaste öffnen die richtige Entität", () => {
+    const c = make(full, all());
+    let got = [];
+    c.addEventListener("hass-more-info", (e) => got.push(e.detail.entityId));
+    for (const [p, e] of [...parts, ["locked", "s.l"], ["armed", "s.a"], ["ignition", "s.i"]]) {
+      const t = c.shadowRoot.querySelector(`[data-target="${p}"]`);
+      got = [];
+      t.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+      t.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+      eq(got, [e, e], p);
+    }
+  });
+  await test("Ohne Entität nicht bedienbar", () => {
+    const c = make({}, {});
+    let n = 0;
+    c.addEventListener("hass-more-info", () => n++);
+    const t = c.shadowRoot.querySelector('[data-target="windows.roof"]');
+    t.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    eq([n, t.hasAttribute("tabindex"), q(c, "windows.roof").dataset.state], [0, false, "unknown"]);
+  });
+  await test("aria-label nennt Teil und Zustand", () => {
+    const c = make(full, all({ "b.s": "on" }));
+    eq(c.shadowRoot.querySelector('[data-target="doors.sliding"]').getAttribute("aria-label"), "Schiebetür: offen");
+    eq(c.shadowRoot.querySelector('[data-target="locked"]').getAttribute("aria-label"), "Verriegelung: verriegelt");
+  });
+  await test("Kopfzeile: ein, aus, unbekannt", () => {
+    const c = make(full, all({ "s.a": "unavailable" }));
+    eq(["locked", "ignition", "armed"].map((p) => q(c, p).dataset.state), ["on", "off", "unknown"]);
+  });
+  await test("Konfigurationsfehler werden gemeldet, leere Werte nicht", () => {
+    const c = document.createElement("thitronik-card");
+    const bad = (cfg) => { try { c.setConfig(cfg); return false; } catch { return true; } };
+    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof: 3 } }),
+      bad({ doors: null, windows: { roof: null, left_rear: "" } })], [true, true, true, true, false]);
+  });
+  await test("Kontext 'states': abonnieren, aktualisieren, abmelden", () => {
+    stage.innerHTML = "";
+    let cb, unsub = 0;
+    const provide = (e) => { if (e.context === "states") { e.stopPropagation(); cb = e.callback; cb(all(), () => unsub++); } };
+    stage.addEventListener("context-request", provide);
+    const c = document.createElement("thitronik-card");
+    c.setConfig(full);
+    stage.append(c);
+    const first = q(c, "windows.roof").dataset.state;
+    cb(all({ "w.roof": "on" }), () => unsub++);
+    const second = q(c, "windows.roof").dataset.state;
+    c.remove();
+    stage.removeEventListener("context-request", provide);
+    eq([first, second, unsub], ["closed", "open", 1]);
+  });
+  await test("Vorschlag und Editor-Schema", () => {
+    const C = customElements.get("thitronik-card");
+    eq(C.getStubConfig({ states: st({ "binary_sensor.thitronik_tur": "off", "binary_sensor.thitronik_scharf": "on" }) }),
+      { armed: "binary_sensor.thitronik_scharf", door_any: "binary_sensor.thitronik_tur" });
+    const f = C.getConfigForm();
+    const leaves = f.schema.flatMap((s) => s.schema ?? [s]);
+    eq(leaves.length, 16);
+    eq(leaves.filter((s) => !f.computeLabel(s)).length, 0);
+  });
+  await test("Schmal: Seiten untereinander, breit: nebeneinander", async () => {
+    const c = make(full, all());
+    const top = (v) => Math.round(c.shadowRoot.querySelector(`.view.${v}`).getBoundingClientRect().top);
+    const narrow = top("right") > top("left");
+    stage.style.width = "1100px";
+    const wide = top("right") === top("left");
+    const h = c.getBoundingClientRect().height;
+    stage.style.width = "360px";
+    eq([narrow, wide, h < 700], [true, true, true], `Höhe ${h}`);
+  });
+} catch (e) { failed++; lines.push(`FEHLER beim Laden: ${e.message}`); }
+done();
+</script>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vorschau: Thitronik-Karte</title>
+<style>
+  body { margin: 0; padding: 12px; font: 15px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--primary-text-color);
+    --bg: #f0f2f4; --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #727272; }
+  body.dark { --bg: #111; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; color-scheme: dark; }
+  body.bare #panel { display: none; }
+  #stage { margin: 0 auto; max-width: 100%; }
+  #panel { max-width: 900px; margin: 16px auto; }
+  fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+</style>
+<div id="stage"></div>
+<div id="panel">
+  <fieldset><legend>Szenen</legend><span id="presets"></span></fieldset>
+  <fieldset><legend>Ansicht</legend>
+    <label><input type="checkbox" id="dark"> Dunkel</label>
+    <label>Breite <input type="range" id="width" min="300" max="1200"> <output id="w"></output></label>
+  </fieldset>
+  <fieldset id="entities"><legend>Zustände</legend></fieldset>
+  <p>Angetippt: <b id="info">–</b></p>
+</div>
+<script type="module">
+import { STATUS, DOORS, WINDOWS } from "../thitronik-card.js";
+
+customElements.define("ha-card", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML =
+      "<style>:host{display:block;background:var(--card-background-color);border-radius:12px;box-shadow:0 0 0 1px #8883}</style><slot></slot>";
+  }
+});
+
+const prefix = (group, names) => Object.fromEntries(Object.keys(names).map((k) => [k, `binary_sensor.${group}_${k}`]));
+const config = {
+  type: "custom:thitronik-card",
+  ...prefix("status", STATUS), door_any: "binary_sensor.door_any",
+  doors: prefix("door", DOORS), windows: prefix("window", WINDOWS),
+};
+const names = {
+  ...Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [config[k], v.name])),
+  [config.door_any]: "Tür (Sammelmeldung)",
+  ...Object.fromEntries(Object.entries(DOORS).map(([k, v]) => [config.doors[k], v])),
+  ...Object.fromEntries(Object.entries(WINDOWS).map(([k, v]) => [config.windows[k], v])),
+};
+const all = (v) => Object.fromEntries(Object.keys(names).map((id) => [id, v]));
+const parked = { ...all("off"), [config.locked]: "on", [config.armed]: "on" };
+const noDoor = Object.fromEntries(Object.values(config.doors).map((id) => [id, "unavailable"]));
+const PRESETS = {
+  geparkt: parked,
+  offen: { ...all("on"), [config.locked]: "off", [config.armed]: "off" },
+  fenster: { ...parked, ...Object.fromEntries(Object.values(config.windows).map((id) => [id, "on"])) },
+  sammelmeldung: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", ...noDoor, [config.doors.sliding]: "off" },
+  schiebetuer: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", [config.doors.sliding]: "on" },
+  getrennt: all("unavailable"),
+};
+
+const params = new URLSearchParams(location.search);
+let values = { ...(PRESETS[params.get("szene")] ?? PRESETS.geparkt) };
+const $ = (id) => document.getElementById(id);
+const card = document.createElement("thitronik-card");
+card.setConfig(config);
+$("stage").append(card);
+
+const selects = {};
+const push = () => {
+  card.hass = { states: Object.fromEntries(Object.entries(values).map(([id, state]) => [id, { entity_id: id, state, attributes: {} }])) };
+  for (const [id, el] of Object.entries(selects)) el.value = values[id];
+};
+for (const [id, name] of Object.entries(names)) {
+  const label = document.createElement("label");
+  const select = document.createElement("select");
+  for (const v of ["off", "on", "unavailable"]) select.add(new Option(v, v));
+  select.onchange = () => { values[id] = select.value; push(); };
+  selects[id] = select;
+  label.append(name, select);
+  $("entities").append(label);
+}
+for (const [name, preset] of Object.entries(PRESETS)) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { values = { ...preset }; push(); };
+  $("presets").append(b, " ");
+}
+const size = (w) => { $("stage").style.width = `${w}px`; $("width").value = w; $("w").textContent = `${w} px`; };
+$("width").oninput = (e) => size(e.target.value);
+$("dark").onchange = (e) => document.body.classList.toggle("dark", e.target.checked);
+card.addEventListener("hass-more-info", (e) => { $("info").textContent = names[e.detail.entityId]; });
+
+size(params.get("breite") ?? 420);
+$("dark").checked = params.has("dunkel");
+document.body.classList.toggle("dark", params.has("dunkel"));
+document.body.classList.toggle("bare", params.has("nur"));
+push();
+</script>
+</html>
