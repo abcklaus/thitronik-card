@@ -74,3 +74,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 - Vorschau ohne Anlage: <http://127.0.0.1:8765/demo/>
 - Tests: <http://127.0.0.1:8765/tests/>
+
+## Lizenz
+
+[MIT](LICENSE)
