@@ -450,6 +450,18 @@ const SUGGESTIONS = {
   door_any: ["tur", "tuer"],
 };
 
+// Kurze Beschriftungen für den Editor: [Fenster, zugehörige Batterie]
+const WINDOW_FIELDS = {
+  left_front: ["Links vorn", "links vorn"],
+  left_middle: ["Links Mitte (klein)", "links Mitte"],
+  left_rear: ["Links hinten", "links hinten"],
+  right_front: ["Rechts vorn (Schiebetür)", "rechts vorn"],
+  right_rear: ["Rechts hinten", "rechts hinten"],
+  rear_left: ["Heck links", "Heck links"],
+  rear_right: ["Heck rechts", "Heck rechts"],
+  roof: ["Dachluke", "Dachluke"],
+};
+
 class ThitronikCard extends HTMLElement {
   constructor() {
     super();
@@ -551,27 +563,32 @@ class ThitronikCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const field = (name) => ({ name, selector: { entity: { filter: { domain: "binary_sensor" } } } });
-    const labels = {
-      locked: "Verriegelt",
-      armed: "Scharf",
-      ignition: "Zündung",
-      door_any: "Tür (Sammelmeldung der Anlage)",
-      ...DOORS,
-      ...WINDOWS,
-    };
+    const field = (name, label) => ({ name, label, selector: { entity: { filter: { domain: "binary_sensor" } } } });
+    // Gruppen ohne Namen ordnen nur an, "windows" und "batteries" bestimmen den Platz in der Konfiguration.
+    const windowRow = ([id, [window, battery]]) => ({
+      type: "grid",
+      name: "",
+      schema: [
+        { type: "grid", name: "windows", schema: [field(id, window)] },
+        { type: "grid", name: "batteries", schema: [field(id, `Batterie ${battery}`)] },
+      ],
+    });
     return {
       schema: [
-        ...["locked", "armed", "ignition", "door_any"].map(field),
-        { type: "expandable", name: "doors", title: "Türen", schema: Object.keys(DOORS).map(field) },
-        { type: "expandable", name: "windows", title: "Fenster", schema: Object.keys(WINDOWS).map(field) },
-        { type: "expandable", name: "batteries", title: "Fensterbatterien", schema: Object.keys(WINDOWS).map(field) },
+        field("locked", "Verriegelt"),
+        field("armed", "Scharf"),
+        field("ignition", "Zündung"),
+        field("door_any", "Tür (Sammelmeldung der Anlage)"),
+        { type: "expandable", name: "doors", title: "Türen", schema: Object.entries(DOORS).map((d) => field(...d)) },
+        { type: "expandable", name: "", title: "Fenster", schema: Object.entries(WINDOW_FIELDS).map(windowRow) },
       ],
-      computeLabel: (schema) => labels[schema.name],
-      computeHelper: (schema) =>
-        schema.name === "door_any"
-          ? "Meldet nur, dass irgendeine Tür offen ist. Eigene Türsensoren haben Vorrang."
-          : undefined,
+      computeLabel: (schema) => schema.label,
+      computeHelper: (schema) => {
+        if (schema.name === "door_any") {
+          return "Meldet nur, dass irgendeine Tür offen ist. Eigene Türsensoren haben Vorrang.";
+        }
+        return schema.title === "Fenster" ? "Heckfenster: links und rechts von hinten gesehen." : undefined;
+      },
       assertConfig: validateConfig,
     };
   }

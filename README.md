@@ -41,7 +41,8 @@ Vor einem Wechsel zu HACS oder Marketplace diese Ressource und die Datei entfern
 
 ## Konfiguration
 
-Alles lässt sich im visuellen Editor einstellen. Alle Angaben sind optional.
+Alles lässt sich im visuellen Editor einstellen, jedes Fenster dort zusammen mit seiner Batterie.
+Alle Angaben sind optional.
 
 ```yaml
 type: custom:thitronik-card

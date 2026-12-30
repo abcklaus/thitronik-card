@@ -172,9 +172,47 @@ try {
     eq(C.getStubConfig({ states: st({ "binary_sensor.thitronik_tur": "off", "binary_sensor.thitronik_scharf": "on" }) }),
       { armed: "binary_sensor.thitronik_scharf", door_any: "binary_sensor.thitronik_tur" });
     const f = C.getConfigForm();
-    const leaves = f.schema.flatMap((s) => s.schema ?? [s]);
-    eq(leaves.length, 24);
-    eq(leaves.filter((s) => !f.computeLabel(s)).length, 0);
+    const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
+    const labels = f.schema.flatMap(leaves).map((s) => f.computeLabel(s));
+    eq([labels.length, labels.filter(Boolean).length, new Set(labels).size], [24, 24, 24]);
+  });
+  await test("Editor: Fenster und Batterie bilden 8 Paare", () => {
+    const f = customElements.get("thitronik-card").getConfigForm();
+    eq(f.schema.filter((s) => s.type === "expandable").map((s) => s.title), ["Türen", "Fenster"]);
+    const rows = f.schema.find((s) => s.title === "Fenster").schema;
+    eq(rows.map((r) => r.schema.map((g) => [g.name, g.schema.map((s) => s.name)])),
+      Object.keys(WINDOWS).map((k) => [["windows", [k]], ["batteries", [k]]]));
+  });
+  await test("Editor: jede Änderung landet richtig, der Rest bleibt erhalten", () => {
+    // Datenfluss wie in ha-form: ohne Namen durchreichen, mit Namen in die Untergruppe schreiben.
+    const f = customElements.get("thitronik-card").getConfigForm();
+    const batteries = Object.fromEntries(Object.keys(WINDOWS).map((k) => [k, `t.${k}`]));
+    const before = { type: "custom:thitronik-card", ...full, batteries };
+    const paths = (s, path = []) => {
+      const p = s.name ? [...path, s.name] : path;
+      return s.schema ? s.schema.flatMap((c) => paths(c, p)) : [p];
+    };
+    const write = (data, items, target, value) => {
+      for (const s of items) {
+        const sub = s.name ? data?.[s.name] : data;
+        const next = s.schema ? write(sub, s.schema, target, value) : s === target ? value : undefined;
+        if (next !== undefined) return s.name ? { ...data, [s.name]: next } : { ...data, ...next };
+      }
+      return undefined;
+    };
+    const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
+    const fields = f.schema.flatMap(leaves), where = f.schema.flatMap((s) => paths(s));
+    eq(new Set(where.map(String)).size, 24);
+    fields.forEach((field, i) => {
+      const expected = structuredClone(before);
+      const [a, b] = where[i];
+      if (b) expected[a][b] = "neu"; else expected[a] = "neu";
+      const after = write(before, f.schema, field, "neu");
+      eq(after, expected, where[i].join("."));
+      f.assertConfig(after);
+      const empty = write({ type: "x" }, f.schema, field, "neu");
+      eq(b ? empty[a][b] : empty[a], "neu", "leer " + where[i].join("."));
+    });
   });
   await test("Schmal: Seiten untereinander, breit: nebeneinander", async () => {
     const c = make(full, all());
