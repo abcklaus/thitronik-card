@@ -4,13 +4,40 @@ Zeigt den Zustand einer Thitronik WiPro III am gezeichneten Fahrzeug: verriegelt
 vier Türen, sieben Fenster und Dachluke. Die Daten liefert
 [esphome-thitronik](https://github.com/abcklaus/esphome-thitronik). Die Karte zeigt nur an, sie schaltet nichts.
 
+![Karte mit offener Schiebetür](https://raw.githubusercontent.com/abcklaus/thitronik-card/main/docs/schiebetuer.png)
+
 ## Installation
+
+[![Repository in Home Assistant öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=abcklaus&repository=thitronik-card&category=plugin)
+
+Der Knopf öffnet das Repository direkt in Home Assistant. Von Hand geht es so:
+
+**Home Assistant 2026.11 oder neuer (Marketplace)**
+
+1. **Einstellungen → Marketplace** öffnen und oben rechts **Aus Link hinzufügen** (*Add from link*) wählen.
+   Dafür muss dort ein GitHub-Konto verbunden sein, Home Assistant fragt bei Bedarf danach.
+2. `https://github.com/abcklaus/thitronik-card` eintragen und hinzufügen.
+3. Die Karte in der Liste öffnen, installieren und den Browser neu laden.
+
+**Home Assistant 2026.10 oder älter (HACS)**
+
+1. In HACS oben rechts über die drei Punkte **Benutzerdefinierte Repositories** öffnen.
+2. `https://github.com/abcklaus/thitronik-card` mit dem Typ **Dashboard** hinzufügen.
+3. Die Karte herunterladen und den Browser neu laden.
+
+Danach das Dashboard bearbeiten und die Karte **Thitronik Fahrzeugkarte** hinzufügen. Die Ressource
+wird automatisch eingetragen, außer bei Ressourcen in YAML.
+
+<details>
+<summary>Ohne HACS oder Marketplace</summary>
 
 1. `thitronik-card.js` nach `/config/www/` kopieren. War der Ordner `www` neu, Home Assistant neu starten.
 2. Unter **Einstellungen → Dashboards → Ressourcen** hinzufügen: `/local/thitronik-card.js?v=1`, Typ **JavaScript-Modul**.
-3. Dashboard bearbeiten, Karte **Thitronik Fahrzeugkarte** hinzufügen.
 
 Nach jedem Austausch der Datei die Zahl hinter `?v=` erhöhen, sonst bleibt die alte Version im Cache.
+Vor einem Wechsel zu HACS oder Marketplace diese Ressource und die Datei entfernen.
+
+</details>
 
 ## Konfiguration
 
