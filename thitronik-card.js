@@ -91,6 +91,13 @@ export function computeModel(config, states) {
       entity: config.windows?.[id] || null,
       label: `${name}: ${STATE_TEXT[state]}`,
     };
+    // Batteriesensor (device_class battery): "on" heißt niedrig.
+    const battery = readState(states, config.batteries?.[id]);
+    model[`batteries.${id}`] = {
+      state: battery === null ? "unknown" : battery === "on" ? "low" : "ok",
+      entity: config.batteries?.[id] || null,
+      label: `Batterie ${name}: ${battery === null ? STATE_TEXT.unknown : battery === "on" ? "niedrig" : "normal"}`,
+    };
   }
   return model;
 }
@@ -101,7 +108,7 @@ function validateConfig(config) {
     if (value != null && typeof value !== "string") throw new Error(`${path}: Entitäts-ID erwartet`);
   };
   for (const key of [...Object.keys(STATUS), "door_any"]) check(config[key], key);
-  for (const [group, known] of [["doors", DOORS], ["windows", WINDOWS]]) {
+  for (const [group, known] of [["doors", DOORS], ["windows", WINDOWS], ["batteries", WINDOWS]]) {
     const value = config[group];
     if (value == null) continue;
     if (typeof value !== "object" || Array.isArray(value)) throw new Error(`${group}: Zuordnung erwartet`);
@@ -123,6 +130,16 @@ function validateConfig(config) {
 const rect = (x, y, w, h, r, cls, extra = "") =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" class="${cls}" ${extra}/>`;
 
+/** Rote Batterie, nur bei "niedrig" sichtbar. x/y ist die Mitte des Symbols. */
+const battery = (id, x, y) => `
+  <g class="part battery" data-part="batteries.${id}" transform="translate(${x} ${y})"><g class="target" data-target="batteries.${id}">
+    <title></title>
+    ${rect(-20, -11, 40, 24, 4, "hit")}
+    ${rect(-18, -10, 36, 20, 5, "bat-bg")}
+    ${rect(-13, -6, 23, 12, 2.5, "bat-line")}
+    ${rect(11, -3, 3.5, 6, 1, "bat-fill")}${rect(-10, -3, 5, 6, 0.5, "bat-fill")}
+  </g></g>`;
+
 /** Ausstellfenster, oben angeschlagen. */
 function win(id, x, y, w, h, { blind = false, r = 7 } = {}) {
   const low = y + h * 0.62;
@@ -143,7 +160,8 @@ function win(id, x, y, w, h, { blind = false, r = 7 } = {}) {
       <path d="M${x + 2} ${y}H${x + w - 2}L${x + w + 5} ${low}H${x - 5}Z" class="pane"/>
     </g>
     ${rect(x, y, w, h, r, "outline")}
-  </g></g></g>`;
+  </g></g></g>
+  ${battery(id, x + w / 2, y + h + 12)}`;
 }
 
 const wheel = (cx) => {
@@ -302,6 +320,7 @@ const ROOF = `
     </g>
     ${rect(50, 153, 50, 50, 7, "outline")}
   </g></g></g>
+  ${battery("roof", 75, 216)}
 </svg>`;
 
 const ICONS = {
@@ -392,11 +411,12 @@ ha-card { overflow: hidden; }
 .when-open { display: none; }
 .window[data-state=open] > .leaf > .target > .when-open { display: inline; }
 .window[data-state=open] > .leaf > .target > .when-closed { display: none; }
-.hole { fill: var(--c-open); }
-.strut { stroke: #17181a; stroke-width: 2.5; }
-.pane { fill: #46525a; stroke: var(--c-open); stroke-width: 3; stroke-linejoin: round; }
+.hole { fill: color-mix(in srgb, var(--c-open) 30%, #17181a); }
+.strut { stroke: #a9b1b6; stroke-width: 1.5; }
+.pane { fill: #46525a; stroke: var(--c-open); stroke-width: 1.5; stroke-linejoin: round; }
 .outline { fill: none; stroke: none; stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
 .part[data-state=open] > .leaf > .target > .outline { stroke: var(--c-open); }
+.window[data-state=open] > .leaf > .target > .outline { stroke-width: 1.5; }
 .part[data-state=possible] > .leaf > .target > .outline { stroke: var(--c-maybe); stroke-width: 6; stroke-dasharray: 13 7;
   fill: color-mix(in srgb, var(--c-maybe) 22%, transparent); }
 .part[data-state=unknown] > .leaf > .target > .outline { stroke: #868c91; stroke-width: 3.5; stroke-dasharray: .1 7; stroke-linecap: round;
@@ -405,7 +425,13 @@ ha-card { overflow: hidden; }
 .target { outline: none; }
 .target[tabindex] { cursor: pointer; }
 .status .target:focus-visible { box-shadow: 0 0 0 3px var(--primary-color, #03a9f4); }
-.target:focus-visible > .outline { stroke: var(--primary-color, #03a9f4) !important; stroke-width: 6; }
+.target:focus-visible > .outline { stroke: var(--primary-color, #03a9f4) !important; stroke-width: 6 !important; }
+.battery { display: none; }
+.battery[data-state=low] { display: inline; }
+.bat-bg { fill: #fff; stroke: #8b9095; stroke-width: 1; }
+.bat-line { fill: none; stroke: var(--c-open); stroke-width: 2.5; }
+.bat-fill { fill: var(--c-open); }
+.target:focus-visible > .bat-bg { stroke: var(--primary-color, #03a9f4); stroke-width: 4; }
 @media (prefers-reduced-motion: reduce) { .door > .leaf, .status .target { transition: none; } }
 `;
 
@@ -539,6 +565,7 @@ class ThitronikCard extends HTMLElement {
         ...["locked", "armed", "ignition", "door_any"].map(field),
         { type: "expandable", name: "doors", title: "Türen", schema: Object.keys(DOORS).map(field) },
         { type: "expandable", name: "windows", title: "Fenster", schema: Object.keys(WINDOWS).map(field) },
+        { type: "expandable", name: "batteries", title: "Fensterbatterien", schema: Object.keys(WINDOWS).map(field) },
       ],
       computeLabel: (schema) => labels[schema.name],
       computeHelper: (schema) =>

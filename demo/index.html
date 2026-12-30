@@ -38,21 +38,24 @@ const prefix = (group, names) => Object.fromEntries(Object.keys(names).map((k) =
 const config = {
   type: "custom:thitronik-card",
   ...prefix("status", STATUS), door_any: "binary_sensor.door_any",
-  doors: prefix("door", DOORS), windows: prefix("window", WINDOWS),
+  doors: prefix("door", DOORS), windows: prefix("window", WINDOWS), batteries: prefix("battery", WINDOWS),
 };
 const names = {
   ...Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [config[k], v.name])),
   [config.door_any]: "Tür (Sammelmeldung)",
   ...Object.fromEntries(Object.entries(DOORS).map(([k, v]) => [config.doors[k], v])),
   ...Object.fromEntries(Object.entries(WINDOWS).map(([k, v]) => [config.windows[k], v])),
+  ...Object.fromEntries(Object.entries(WINDOWS).map(([k, v]) => [config.batteries[k], `Batterie ${v}`])),
 };
 const all = (v) => Object.fromEntries(Object.keys(names).map((id) => [id, v]));
 const parked = { ...all("off"), [config.locked]: "on", [config.armed]: "on" };
+const batteries = (v) => Object.fromEntries(Object.values(config.batteries).map((id) => [id, v]));
 const noDoor = Object.fromEntries(Object.values(config.doors).map((id) => [id, "unavailable"]));
 const PRESETS = {
   geparkt: parked,
-  offen: { ...all("on"), [config.locked]: "off", [config.armed]: "off" },
+  offen: { ...all("on"), ...batteries("off"), [config.locked]: "off", [config.armed]: "off" },
   fenster: { ...parked, ...Object.fromEntries(Object.values(config.windows).map((id) => [id, "on"])) },
+  batterie: { ...parked, ...batteries("on"), [config.windows.left_middle]: "on", [config.windows.right_rear]: "on", [config.windows.rear_right]: "on" },
   sammelmeldung: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", ...noDoor, [config.doors.sliding]: "off" },
   schiebetuer: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", [config.doors.sliding]: "on" },
   getrennt: all("unavailable"),

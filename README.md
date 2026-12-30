@@ -63,6 +63,9 @@ windows:                                     # Nummern sind Beispiele, siehe unt
   rear_left: binary_sensor.thitronik_fenster_6     # von hinten gesehen
   rear_right: binary_sensor.thitronik_fenster_7
   roof: binary_sensor.beispiel_dachluke
+batteries:                                   # Batteriesensoren, Schlüssel wie bei windows
+  left_front: binary_sensor.thitronik_fenster_1_batterie
+  left_middle: binary_sensor.thitronik_fenster_2_batterie
 ```
 
 - **Fenster zuordnen:** jedes Fenster einmal öffnen und nachsehen, welcher Sensor reagiert.
@@ -74,6 +77,7 @@ windows:                                     # Nummern sind Beispiele, siehe unt
 |---|---|
 | normal gezeichnet | geschlossen |
 | geöffnet gezeichnet, rot | offen |
+| rote Batterie unter einem Fenster | Batteriesensor meldet „Niedrig“ |
 | gelb gestrichelt | Tür möglicherweise offen |
 | blass, grau gepunktet, „?“ | unbekannt: kein Sensor oder keine Daten |
 

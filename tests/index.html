@@ -61,6 +61,12 @@ try {
     eq([m["doors.driver"].entity, m["doors.rear"].entity], ["b.any", "b.r"]);
   });
 
+  await test("Batterie: nur 'on' ist niedrig", () => {
+    const m = computeModel({ batteries: { roof: "t.1", left_rear: "t.2", rear_left: "t.3" } }, st({ "t.1": "on", "t.2": "off", "t.3": "unavailable" }));
+    eq(["roof", "left_rear", "rear_left", "left_front"].map((k) => m[`batteries.${k}`].state), ["low", "ok", "unknown", "unknown"]);
+    eq(m["batteries.roof"].label, "Batterie Dachluke: niedrig");
+  });
+
   // --- Darstellung
   const stage = document.getElementById("stage");
   const full = {
@@ -103,6 +109,26 @@ try {
       eq(got, [e, e], p);
     }
   });
+  await test("8 Batterien, jede erscheint einzeln und nur bei niedrig", () => {
+    const batteries = Object.fromEntries(Object.keys(WINDOWS).map((k) => [k, `t.${k}`]));
+    const c = make({ ...full, batteries }, all());
+    const visible = () => [...c.shadowRoot.querySelectorAll(".battery")].filter((n) => getComputedStyle(n).display !== "none").map((n) => n.dataset.part);
+    eq(visible(), []);
+    let got = [];
+    c.addEventListener("hass-more-info", (e) => got.push(e.detail.entityId));
+    for (const [k, e] of Object.entries(batteries)) {
+      c.hass = { states: all({ [e]: "on" }) };
+      eq(visible(), [`batteries.${k}`]);
+      eq(q(c, `windows.${k}`).dataset.state, "closed");
+      got = [];
+      c.shadowRoot.querySelector(`[data-target="batteries.${k}"] .bat-line`).dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+      eq(got, [e]);
+    }
+    for (const s of ["off", "unknown", "unavailable"]) {
+      c.hass = { states: all({ "t.roof": s }) };
+      eq(visible(), [], s);
+    }
+  });
   await test("Ohne Entität nicht bedienbar", () => {
     const c = make({}, {});
     let n = 0;
@@ -123,8 +149,8 @@ try {
   await test("Konfigurationsfehler werden gemeldet, leere Werte nicht", () => {
     const c = document.createElement("thitronik-card");
     const bad = (cfg) => { try { c.setConfig(cfg); return false; } catch { return true; } };
-    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof: 3 } }),
-      bad({ doors: null, windows: { roof: null, left_rear: "" } })], [true, true, true, true, false]);
+    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof: 3 } }), bad({ batteries: { dach: "b.x" } }),
+      bad({ doors: null, windows: { roof: null, left_rear: "" } })], [true, true, true, true, true, false]);
   });
   await test("Kontext 'states': abonnieren, aktualisieren, abmelden", () => {
     stage.innerHTML = "";
@@ -147,7 +173,7 @@ try {
       { armed: "binary_sensor.thitronik_scharf", door_any: "binary_sensor.thitronik_tur" });
     const f = C.getConfigForm();
     const leaves = f.schema.flatMap((s) => s.schema ?? [s]);
-    eq(leaves.length, 16);
+    eq(leaves.length, 24);
     eq(leaves.filter((s) => !f.computeLabel(s)).length, 0);
   });
   await test("Schmal: Seiten untereinander, breit: nebeneinander", async () => {
