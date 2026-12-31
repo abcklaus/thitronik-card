@@ -53,8 +53,8 @@ try {
     eq(resolveDoors({}, {}).driver, "unknown");
   });
   await test("Fenster ohne Sensor ist unbekannt, nie geschlossen", () => {
-    const m = computeModel({ windows: { roof: "w.1", left_rear: "w.2" } }, st({ "w.1": "on", "w.2": "off" }));
-    eq([m["windows.roof"].state, m["windows.left_rear"].state, m["windows.left_front"].state], ["open", "closed", "unknown"]);
+    const m = computeModel({ windows: { roof_front: "w.1", left_rear: "w.2" } }, st({ "w.1": "on", "w.2": "off" }));
+    eq([m["windows.roof_front"].state, m["windows.left_rear"].state, m["windows.left_front"].state], ["open", "closed", "unknown"]);
   });
   await test("Tür ohne Sensor verweist auf die Sammelmeldung", () => {
     const m = computeModel({ door_any: "b.any", doors: { rear: "b.r" } }, {});
@@ -62,9 +62,9 @@ try {
   });
 
   await test("Batterie: nur 'on' ist niedrig", () => {
-    const m = computeModel({ batteries: { roof: "t.1", left_rear: "t.2", rear_left: "t.3" } }, st({ "t.1": "on", "t.2": "off", "t.3": "unavailable" }));
-    eq(["roof", "left_rear", "rear_left", "left_front"].map((k) => m[`batteries.${k}`].state), ["low", "ok", "unknown", "unknown"]);
-    eq(m["batteries.roof"].label, "Batterie Dachluke: niedrig");
+    const m = computeModel({ batteries: { roof_front: "t.1", left_rear: "t.2", rear_left: "t.3" } }, st({ "t.1": "on", "t.2": "off", "t.3": "unavailable" }));
+    eq(["roof_front", "left_rear", "rear_left", "left_front"].map((k) => m[`batteries.${k}`].state), ["low", "ok", "unknown", "unknown"]);
+    eq(m["batteries.roof_front"].label, "Batterie Dachluke vorn: niedrig");
   });
 
   // --- Darstellung
@@ -88,8 +88,8 @@ try {
   };
   const q = (c, p) => c.shadowRoot.querySelector(`[data-part="${p}"]`);
 
-  await test("12 Öffnungen, jede reagiert einzeln", () => {
-    eq(parts.length, 12);
+  await test("13 Öffnungen, jede reagiert einzeln", () => {
+    eq(parts.length, 13);
     const c = make(full, all());
     for (const [p, e] of parts) {
       c.hass = { states: all({ [e]: "on" }) };
@@ -109,7 +109,7 @@ try {
       eq(got, [e, e], p);
     }
   });
-  await test("8 Batterien, jede erscheint einzeln und nur bei niedrig", () => {
+  await test("9 Batterien, jede erscheint einzeln und nur bei niedrig", () => {
     const batteries = Object.fromEntries(Object.keys(WINDOWS).map((k) => [k, `t.${k}`]));
     const c = make({ ...full, batteries }, all());
     const visible = () => [...c.shadowRoot.querySelectorAll(".battery")].filter((n) => getComputedStyle(n).display !== "none").map((n) => n.dataset.part);
@@ -125,7 +125,7 @@ try {
       eq(got, [e]);
     }
     for (const s of ["off", "unknown", "unavailable"]) {
-      c.hass = { states: all({ "t.roof": s }) };
+      c.hass = { states: all({ "t.roof_rear": s }) };
       eq(visible(), [], s);
     }
   });
@@ -133,9 +133,9 @@ try {
     const c = make({}, {});
     let n = 0;
     c.addEventListener("hass-more-info", () => n++);
-    const t = c.shadowRoot.querySelector('[data-target="windows.roof"]');
+    const t = c.shadowRoot.querySelector('[data-target="windows.roof_front"]');
     t.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
-    eq([n, t.hasAttribute("tabindex"), q(c, "windows.roof").dataset.state], [0, false, "unknown"]);
+    eq([n, t.hasAttribute("tabindex"), q(c, "windows.roof_front").dataset.state], [0, false, "unknown"]);
   });
   await test("aria-label nennt Teil und Zustand", () => {
     const c = make(full, all({ "b.s": "on" }));
@@ -163,8 +163,8 @@ try {
   await test("Konfigurationsfehler werden gemeldet, leere Werte nicht", () => {
     const c = document.createElement("thitronik-card");
     const bad = (cfg) => { try { c.setConfig(cfg); return false; } catch { return true; } };
-    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof: 3 } }), bad({ batteries: { dach: "b.x" } }),
-      bad({ doors: null, windows: { roof: null, left_rear: "" } })], [true, true, true, true, true, false]);
+    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof_front: 3 } }), bad({ batteries: { dach: "b.x" } }),
+      bad({ windows: { roof: "b.x" } }), bad({ doors: null, windows: { roof: null, left_rear: "" }, batteries: { roof: "" } })], [true, true, true, true, true, true, false]);
   });
   await test("Kontext 'states': abonnieren, aktualisieren, abmelden", () => {
     stage.innerHTML = "";
@@ -174,9 +174,9 @@ try {
     const c = document.createElement("thitronik-card");
     c.setConfig(full);
     stage.append(c);
-    const first = q(c, "windows.roof").dataset.state;
-    cb(all({ "w.roof": "on" }), () => unsub++);
-    const second = q(c, "windows.roof").dataset.state;
+    const first = q(c, "windows.roof_front").dataset.state;
+    cb(all({ "w.roof_front": "on" }), () => unsub++);
+    const second = q(c, "windows.roof_front").dataset.state;
     c.remove();
     stage.removeEventListener("context-request", provide);
     eq([first, second, unsub], ["closed", "open", 1]);
@@ -188,9 +188,9 @@ try {
     const f = C.getConfigForm();
     const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
     const labels = f.schema.flatMap(leaves).map((s) => f.computeLabel(s));
-    eq([labels.length, labels.filter(Boolean).length, new Set(labels).size], [24, 24, 24]);
+    eq([labels.length, labels.filter(Boolean).length, new Set(labels).size], [26, 26, 26]);
   });
-  await test("Editor: Fenster und Batterie bilden 8 Paare", () => {
+  await test("Editor: Fenster und Batterie bilden 9 Paare", () => {
     const f = customElements.get("thitronik-card").getConfigForm();
     eq(f.schema.filter((s) => s.type === "expandable").map((s) => s.title), ["Türen", "Fenster"]);
     const rows = f.schema.find((s) => s.title === "Fenster").schema;
@@ -216,7 +216,7 @@ try {
     };
     const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
     const fields = f.schema.flatMap(leaves), where = f.schema.flatMap((s) => paths(s));
-    eq(new Set(where.map(String)).size, 24);
+    eq(new Set(where.map(String)).size, 26);
     fields.forEach((field, i) => {
       const expected = structuredClone(before);
       const [a, b] = where[i];

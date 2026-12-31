@@ -1,7 +1,7 @@
 # Thitronik-Fahrzeugkarte für Home Assistant
 
 Zeigt den Zustand einer Thitronik WiPro III am gezeichneten Fahrzeug: verriegelt, scharf, Zündung,
-vier Türen, sieben Fenster und Dachluke. Die Daten liefert
+vier Türen, sieben Fenster und zwei Dachluken. Die Daten liefert
 [esphome-thitronik](https://github.com/abcklaus/esphome-thitronik). Die Karte zeigt nur an, sie schaltet nichts.
 
 ![Karte mit offener Schiebetür](https://raw.githubusercontent.com/abcklaus/thitronik-card/main/docs/schiebetuer.png)
@@ -63,7 +63,8 @@ windows:                                     # Nummern sind Beispiele, siehe unt
   right_rear: binary_sensor.thitronik_fenster_5
   rear_left: binary_sensor.thitronik_fenster_6     # von hinten gesehen
   rear_right: binary_sensor.thitronik_fenster_7
-  roof: binary_sensor.beispiel_dachluke
+  roof_front: binary_sensor.beispiel_dachluke_vorn
+  roof_rear: binary_sensor.beispiel_dachluke_hinten
 batteries:                                   # Batteriesensoren, Schlüssel wie bei windows
   left_front: binary_sensor.thitronik_fenster_1_batterie
   left_middle: binary_sensor.thitronik_fenster_2_batterie

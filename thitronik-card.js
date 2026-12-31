@@ -26,7 +26,8 @@ export const WINDOWS = {
   right_rear: "Fenster rechts hinten",
   rear_left: "Heckfenster links (von hinten gesehen)",
   rear_right: "Heckfenster rechts (von hinten gesehen)",
-  roof: "Dachluke",
+  roof_front: "Dachluke vorn",
+  roof_rear: "Dachluke hinten",
 };
 
 const STATE_TEXT = {
@@ -113,6 +114,7 @@ function validateConfig(config) {
     if (value == null) continue;
     if (typeof value !== "object" || Array.isArray(value)) throw new Error(`${group}: Zuordnung erwartet`);
     for (const [key, entity] of Object.entries(value)) {
+      if (entity == null || entity === "") continue;
       if (!(key in known)) {
         throw new Error(`${group}.${key} ist unbekannt. Möglich: ${Object.keys(known).join(", ")}`);
       }
@@ -299,28 +301,30 @@ const REAR = `
   ${rect(130, 9, 32, 10, 4, "plastic")}
 </svg>`;
 
-// Draufsicht, Front oben. Lage der Luke ist angenommen (kein Foto vom Dach).
+// Draufsicht, Front oben.
+const solar = (y) => `
+  ${rect(42, y, 59, 34, 1, "solar")}
+  <path d="M${[1, 2, 3, 4, 5, 6, 7].map((i) => `${42 + i * 7.375} ${y}v34`).join("M")}M${[1, 2, 3, 4].map((i) => `42 ${y + i * 6.8}h59`).join("M")}" class="solar-grid"/>`;
+const railing = (x) =>
+  rect(x, 115, 5, 163, 1.5, "rail") + [115, 199, 270].map((y, i) => rect(x, y, 5, i === 1 ? 17 : 8, 1, "plastic")).join("");
+
 const ROOF = `
-<svg class="view roof" viewBox="0 -4 150 304" role="group" aria-label="Dach">
-  <path d="M26 62L10 58Q8 66 12 72L26 74ZM124 62L140 58Q142 66 138 72L124 74Z" class="plastic"/>
-  <path d="M25 60Q26 20 46 10Q75 1 104 10Q124 20 125 60V284Q125 293 116 293H34Q25 293 25 284Z" class="body"/>
-  <path d="M34 48Q75 32 116 48L111 82Q75 74 39 82Z" class="cab-glass"/>
-  <path d="M34 90Q75 82 116 90V280Q116 285 111 285H39Q34 285 34 280Z" class="crease-fill"/>
-  <path d="M46 120V276M104 120V276" class="crease"/>
-  <path d="M42 14L52 10L48 22ZM108 14L98 10L102 22Z" class="lamp"/>
-  ${rect(119, 92, 13, 190, 4, "awning")}
-  <g class="part window" data-part="windows.roof"><g class="leaf"><g class="target" data-target="windows.roof">
-    <title></title>
-    ${rect(43, 146, 64, 64, 4, "hit")}
-    <g class="when-closed">${rect(50, 153, 50, 50, 7, "frame")}${rect(55, 158, 40, 40, 5, "glass")}<path d="M62 190L82 164" class="shine"/></g>
-    <g class="when-open">
-      ${rect(50, 153, 50, 50, 7, "hole")}
-      <path d="M53 200L46 172M97 200L104 172" class="strut"/>
-      <path d="M52 153H98L106 176H44Z" class="pane"/>
-    </g>
-    ${rect(50, 153, 50, 50, 7, "outline")}
-  </g></g></g>
-  ${battery("roof", 75, 216)}
+<svg class="view roof" viewBox="0 -2 150 306" role="group" aria-label="Dach">
+  <path d="M28 61L15 60Q10 61 11 66L14 71L28 70ZM122 61L135 60Q140 61 139 66L136 71L122 70Z" class="plastic"/>
+  <path d="M34 292H116V299Q75 303 34 299Z" class="plastic"/>
+  <path d="M31 294H47V298L36 299Q31 298 31 294ZM119 294H103V298L114 299Q119 298 119 294Z" class="tail-red"/>
+  <path d="M26 66Q26 30 33 19Q44 4 75 3Q106 4 117 19Q124 30 124 66V286Q124 296 115 296H35Q26 296 26 286Z" class="body"/>
+  <path d="M34 34Q32 24 38 19L50 12L51 15L39 27ZM116 34Q118 24 112 19L100 12L99 15L111 27Z" class="lamp"/>
+  <path d="M53 28Q75 22 97 28L94 31Q75 27 56 31Z" class="plastic"/>
+  <path d="M34 41Q36 32 47 31Q75 27 103 31Q114 32 116 41L117 72Q117 79 110 77Q75 72 40 77Q33 79 33 72Z" class="cab-glass"/>
+  <path d="M35 52Q75 43 115 52" class="wiper"/>
+  <path d="M36 83Q75 78 114 83V288Q114 291 111 291H39Q36 291 36 288Z" class="crease-fill"/>
+  <path d="M46 86V288M57 84V288M69 83V288M81 83V288M93 84V288M104 86V288" class="ridge"/>
+  ${railing(27)}${railing(118)}
+  ${solar(156)}${solar(197)}
+  ${rect(50, 88, 50, 56, 6, "body")}${rect(59.5, 246.5, 30, 29, 5, "body")}
+  ${win("roof_front", 54, 92, 42, 48, { r: 4 })}
+  ${win("roof_rear", 62, 249, 25, 24, { r: 3 })}
 </svg>`;
 
 // Zündschloss von vorn: Zylinder (Mitte 24/29) mit ausgespartem Schlüsselloch.
@@ -403,6 +407,8 @@ ha-card { overflow: hidden; }
 .lamp { fill: #cfd8df; stroke: #7b8288; } .marker { fill: #ff9e2c; }
 .tail { fill: #2a1416; } .tail-red { fill: #d5262c; }
 .plate { fill: #fff; stroke: #26282b; stroke-width: 1.5; }
+.solar { fill: #1d2540; stroke: #c9ced2; stroke-width: 1.2; } .solar-grid { fill: none; stroke: #56648c; stroke-width: .6; }
+.ridge { fill: none; stroke: #f7f8f9; stroke-width: 3.5; } .wiper { fill: none; stroke: #1b1d1f; stroke-width: 2; }
 .tint { fill: #2c2733; } .cab-glass { fill: #39444a; stroke: #1b1d1f; stroke-width: 2; } .cab-post { stroke: #1b1d1f; stroke-width: 4; }
 .shadow { fill: #000; opacity: .16; }
 .frame { fill: #17181a; } .glass { fill: #46525a; } .slat { stroke: #8d979d; stroke-width: 2.5; } .shine { stroke: #7f8d96; stroke-width: 4; stroke-linecap: round; opacity: .6; }
@@ -464,7 +470,8 @@ const WINDOW_FIELDS = {
   right_rear: ["Rechts hinten", "rechts hinten"],
   rear_left: ["Heck links", "Heck links"],
   rear_right: ["Heck rechts", "Heck rechts"],
-  roof: ["Dachluke", "Dachluke"],
+  roof_front: ["Dachluke vorn", "Dachluke vorn"],
+  roof_rear: ["Dachluke hinten", "Dachluke hinten"],
 };
 
 class ThitronikCard extends HTMLElement {
