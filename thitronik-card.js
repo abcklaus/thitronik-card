@@ -323,6 +323,9 @@ const ROOF = `
   ${battery("roof", 75, 216)}
 </svg>`;
 
+// Zündschloss von vorn: Zylinder (Mitte 24/29) mit ausgespartem Schlüsselloch.
+const BARREL = "M24 12a17 17 0 0 1 0 34a17 17 0 0 1 0 -34ZM24 18a5.5 5.5 0 0 0 -3 10.1L19 39H29L27 28.1A5.5 5.5 0 0 0 24 18Z";
+
 const ICONS = {
   locked: `
     <g class="i-on"><path d="M15 22V15a9 9 0 0 1 18 0v7" class="line"/>${rect(10, 21, 28, 21, 4, "fill")}<circle cx="24" cy="31" r="3" class="cut"/></g>
@@ -331,8 +334,10 @@ const ICONS = {
     <g class="i-on"><path d="M24 5L40 11V23Q40 37 24 43Q8 37 8 23V11Z" class="fill"/><path d="M16 24L22 30L33 18" class="cut-line"/></g>
     <g class="i-off"><path d="M24 6L39 12V23Q39 36 24 42Q9 36 9 23V12Z" class="line"/><path d="M8 42L40 6" class="line"/></g>`,
   ignition: `
-    <g class="i-on i-off"><circle cx="15" cy="24" r="8" class="line"/><path d="M23 24H42V32M34 24V30" class="line"/></g>
-    <g class="i-on"><path d="M15 6V10M4 12L7 15M26 12L23 15" class="line"/></g>`,
+    <g class="i-on"><path d="${BARREL}" class="fill" fill-rule="evenodd" transform="rotate(60 24 29)"/>
+      <path d="M43.9 17.5L45.6 16.5" class="line"/><path d="M24 6V4M4.1 17.5L2.4 16.5" class="line dim"/></g>
+    <g class="i-off"><path d="${BARREL}" class="fill" fill-rule="evenodd"/>
+      <path d="M24 6V4" class="line"/><path d="M43.9 17.5L45.6 16.5M4.1 17.5L2.4 16.5" class="line dim"/></g>`,
 };
 
 const statusIcon = (id) => `
@@ -370,8 +375,8 @@ ha-card { overflow: hidden; }
   color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); transition: color .3s, background .3s; }
 .status svg { width: 40px; height: 40px; }
 .status { --c: var(--c-none); }
-.status[data-part=locked][data-state=on], .status[data-part=armed][data-state=on] { --c: var(--c-ok); }
-.status[data-part=locked][data-state=off] { --c: var(--c-maybe); }
+.status[data-part=locked][data-state=on], .status[data-part=armed][data-state=on] { --c: var(--c-open); }
+.status[data-part=locked][data-state=off], .status[data-part=armed][data-state=off] { --c: var(--c-ok); }
 .status[data-part=ignition][data-state=on] { --c: var(--c-ign); }
 .i-on, .i-off { display: none; }
 [data-state=on] .i-on, [data-state=off] .i-off, [data-state=unknown] .i-off { display: inline; }
@@ -380,7 +385,7 @@ ha-card { overflow: hidden; }
 .q { display: none; position: absolute; inset: 0; text-align: center; font: 700 38px/64px sans-serif; }
 [data-state=unknown] .q { display: block; }
 .line { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.fill { fill: currentColor; }
+.fill { fill: currentColor; } .dim { opacity: .4; }
 .cut { fill: var(--card-background-color, #fff); }
 .cut-line { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 

@@ -146,6 +146,20 @@ try {
     const c = make(full, all({ "s.a": "unavailable" }));
     eq(["locked", "ignition", "armed"].map((p) => q(c, p).dataset.state), ["on", "off", "unknown"]);
   });
+  await test("Farben: versperrt/scharf rot, entsperrt/entschärft grün, unbekannt grau", () => {
+    const colors = (c) => {
+      const grid = getComputedStyle(c.shadowRoot.querySelector(".grid"));
+      const name = Object.fromEntries(["open", "ok", "ign", "none"].map((n) => [grid.getPropertyValue(`--c-${n}`).trim(), n]));
+      return ["locked", "armed", "ignition"].map((p) => name[getComputedStyle(q(c, p)).getPropertyValue("--c").trim()]);
+    };
+    const set = (v) => colors(make(full, all({ "s.l": v, "s.a": v, "s.i": v })));
+    eq([set("on"), set("off"), set("unavailable")], [["open", "open", "ign"], ["ok", "ok", "none"], ["none", "none", "none"]]);
+  });
+  await test("Zündschloss: ein und aus haben eigene Zeichnungen", () => {
+    const drawn = (v) => [...q(make(full, all({ "s.i": v })), "ignition").querySelectorAll(".i-on, .i-off")]
+      .filter((n) => getComputedStyle(n).display !== "none").map((n) => n.getAttribute("class"));
+    eq([drawn("on"), drawn("off")], [["i-on"], ["i-off"]]);
+  });
   await test("Konfigurationsfehler werden gemeldet, leere Werte nicht", () => {
     const c = document.createElement("thitronik-card");
     const bad = (cfg) => { try { c.setConfig(cfg); return false; } catch { return true; } };

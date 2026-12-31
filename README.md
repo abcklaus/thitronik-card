@@ -82,6 +82,12 @@ batteries:                                   # Batteriesensoren, Schlüssel wie 
 | gelb gestrichelt | Tür möglicherweise offen |
 | blass, grau gepunktet, „?“ | unbekannt: kein Sensor oder keine Daten |
 
+| Symbol oben | Ein | Aus |
+|---|---|---|
+| Schloss | rot, geschlossen: versperrt | grün, offen: entsperrt |
+| Schild | rot, gefüllt: scharf | grün, durchgestrichen: entschärft |
+| Zündschloss | gelb, Schlüsselloch nach rechts gedreht | grau, Schlüsselloch senkrecht |
+
 Antippen öffnet die Details der Entität.
 
 ### Türen
