@@ -3,8 +3,8 @@
 Zwei Karten für eine Thitronik WiPro III. Die Daten liefert
 [esphome-thitronik](https://github.com/abcklaus/esphome-thitronik).
 
-- **Fahrzeugkarte:** zeigt den Zustand am gezeichneten Fahrzeug: verriegelt, scharf, Zündung, vier Türen,
-  sieben Fenster und zwei Dachluken. Sie zeigt nur an, sie schaltet nichts.
+- **Fahrzeugkarte:** zeigt den Zustand am gezeichneten Fahrzeug: verriegelt, scharf, Zündung, Alarm,
+  vier Türen, sieben Fenster und zwei Dachluken. Sie zeigt nur an, sie schaltet nichts.
 - **[Bedienkarte](#bedienkarte):** verriegelt und schärft per Schieber.
 
 ![Karte mit offener Schiebetür](https://raw.githubusercontent.com/abcklaus/thitronik-card/main/docs/schiebetuer.png)
@@ -52,6 +52,8 @@ type: custom:thitronik-card
 locked: binary_sensor.thitronik_verriegelt
 armed: binary_sensor.thitronik_scharf
 ignition: binary_sensor.thitronik_zundung
+alarm: binary_sensor.thitronik_alarm
+gas_alarm: binary_sensor.thitronik_gasalarm  # färbt dieselbe Sirene
 door_any: binary_sensor.thitronik_tur        # Sammelmeldung der Anlage
 doors:                                       # eigene Türsensoren, soweit vorhanden
   driver: binary_sensor.beispiel_fahrertur
@@ -91,8 +93,12 @@ batteries:                                   # Batteriesensoren, Schlüssel wie 
 | Schloss | rot, geschlossen: versperrt | grün, offen: entsperrt |
 | Schild | rot, gefüllt: scharf | grün, durchgestrichen: entschärft |
 | Zündschloss | gelb, Schlüsselloch nach rechts gedreht | grau, Schlüsselloch senkrecht |
+| Sirene | rot, mit Strahlen: Alarm oder Gasalarm | grau, ohne Strahlen: kein Alarm |
 
 Antippen öffnet die Details der Entität.
+
+Die Sirene wird rot, sobald Alarm **oder** Gasalarm gemeldet wird, ihr Text nennt den Grund. Grau ist sie nur, wenn
+alle eingetragenen Alarmsensoren „aus“ melden. Fehlen Daten, erscheint „?“. Die Karte ersetzt keinen Gaswarner.
 
 ### Türen
 

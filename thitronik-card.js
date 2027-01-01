@@ -10,6 +10,7 @@ export const STATUS = {
   locked: { name: "Verriegelung", on: "verriegelt", off: "entriegelt" },
   armed: { name: "Alarmanlage", on: "scharf", off: "unscharf" },
   ignition: { name: "Zündung", on: "ein", off: "aus" },
+  alarm: { name: "Alarm", on: "aktiv", off: "nicht aktiv" },
 };
 
 export const DOORS = {
@@ -67,6 +68,23 @@ export function resolveDoors(config, states) {
   return Object.fromEntries(ids.map((id) => [id, resolve(id)]));
 }
 
+/**
+ * Die Anlage meldet Alarm und Gasalarm getrennt. Ein gemeldeter Alarm gewinnt immer;
+ * "kein Alarm" gilt nur, wenn alle eingetragenen Sensoren es bestätigen.
+ */
+export function resolveAlarm(config, states) {
+  const { name, on, off } = STATUS.alarm;
+  const alarm = readState(states, config.alarm);
+  const gas = readState(states, config.gas_alarm);
+  const result = (state, entity, text) => ({ state, entity: entity || null, label: `${name}: ${text}` });
+
+  if (alarm === "on") return result("on", config.alarm, gas === "on" ? `${on}, auch Gasalarm` : on);
+  if (gas === "on") return result("on", config.gas_alarm, "Gasalarm");
+  const configured = [[config.alarm, alarm], [config.gas_alarm, gas]].filter(([entity]) => entity);
+  const quiet = configured.length > 0 && configured.every(([, value]) => value === "off");
+  return result(quiet ? "off" : "unknown", config.alarm || config.gas_alarm, quiet ? off : STATE_TEXT.unknown);
+}
+
 /** Teil -> { state, entity, label } für alles, was die Karte zeigt. */
 export function computeModel(config, states) {
   const model = {};
@@ -78,6 +96,7 @@ export function computeModel(config, states) {
       label: `${text.name}: ${value ? text[value] : STATE_TEXT.unknown}`,
     };
   }
+  model.alarm = resolveAlarm(config, states);
   for (const [id, state] of Object.entries(resolveDoors(config, states))) {
     model[`doors.${id}`] = {
       state,
@@ -109,7 +128,7 @@ function validateConfig(config) {
   const check = (value, path) => {
     if (value != null && typeof value !== "string") throw new Error(`${path}: Entitäts-ID erwartet`);
   };
-  for (const key of [...Object.keys(STATUS), "door_any"]) check(config[key], key);
+  for (const key of [...Object.keys(STATUS), "gas_alarm", "door_any"]) check(config[key], key);
   for (const [group, known] of [["doors", DOORS], ["windows", WINDOWS], ["batteries", WINDOWS]]) {
     const value = config[group];
     if (value == null) continue;
@@ -331,6 +350,9 @@ const ROOF = `
 // Zündschloss von vorn: Zylinder (Mitte 24/29) mit ausgespartem Schlüsselloch.
 const BARREL = "M24 12a17 17 0 0 1 0 34a17 17 0 0 1 0 -34ZM24 18a5.5 5.5 0 0 0 -3 10.1L19 39H29L27 28.1A5.5 5.5 0 0 0 24 18Z";
 
+// Sirene: Kuppel mit Lichtreflex auf einem Sockel.
+const SIREN = `<path d="M13 33V25a11 11 0 0 1 22 0V33Z" class="fill"/><path d="M19 26a5 5 0 0 1 5 -5" class="cut-line"/>${rect(9, 36, 30, 7, 2.5, "fill")}`;
+
 const ICONS = {
   locked: `
     <g class="i-on"><path d="M15 22V15a9 9 0 0 1 18 0v7" class="line"/>${rect(10, 21, 28, 21, 4, "fill")}<circle cx="24" cy="31" r="3" class="cut"/></g>
@@ -343,6 +365,9 @@ const ICONS = {
       <path d="M43.9 17.5L45.6 16.5" class="line"/><path d="M24 6V4M4.1 17.5L2.4 16.5" class="line dim"/></g>
     <g class="i-off"><path d="${BARREL}" class="fill" fill-rule="evenodd"/>
       <path d="M24 6V4" class="line"/><path d="M43.9 17.5L45.6 16.5M4.1 17.5L2.4 16.5" class="line dim"/></g>`,
+  alarm: `
+    <g class="i-on">${SIREN}<path d="M24 8V4M11.8 12.8L9 10M36.2 12.8L39 10M7 25H3M41 25H45" class="line"/></g>
+    <g class="i-off"><g transform="translate(-4.8 -10.2) scale(1.2)">${SIREN}</g></g>`,
 };
 
 const statusIcon = (id) => `
@@ -397,6 +422,7 @@ ha-card { overflow: hidden; }
 .status[data-part=locked][data-state=on], .status[data-part=armed][data-state=on] { --c: var(--c-open); }
 .status[data-part=locked][data-state=off], .status[data-part=armed][data-state=off] { --c: var(--c-ok); }
 .status[data-part=ignition][data-state=on] { --c: var(--c-ign); }
+.status[data-part=alarm][data-state=on] { --c: var(--c-open); }
 .status[data-state=unknown] svg { opacity: .22; }
 .status[data-state=unknown] .target { background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent); }
 
@@ -482,6 +508,8 @@ const SUGGESTIONS = {
   locked: ["verriegelt"],
   armed: ["scharf"],
   ignition: ["zundung", "zuendung"],
+  alarm: ["alarm"],
+  gas_alarm: ["gasalarm"],
   door_any: ["tur", "tuer"],
 };
 
@@ -549,7 +577,7 @@ class ThitronikCard extends HTMLElement {
   _update() {
     this._model = computeModel(this._config, this._states);
     for (const [id, item] of Object.entries(this._model)) {
-      const key = `${item.state}|${item.entity}`;
+      const key = `${item.state}|${item.entity}|${item.label}`;
       if (this._shown[id] === key) continue;
       this._shown[id] = key;
       const { part, targets } = this._parts.get(id);
@@ -609,6 +637,8 @@ class ThitronikCard extends HTMLElement {
         field("locked", "Verriegelt"),
         field("armed", "Scharf"),
         field("ignition", "Zündung"),
+        field("alarm", "Alarm"),
+        field("gas_alarm", "Gasalarm"),
         field("door_any", "Tür (Sammelmeldung der Anlage)"),
         { type: "expandable", name: "doors", title: "Türen", schema: Object.entries(DOORS).map((d) => field(...d)) },
         { type: "expandable", name: "", title: "Fenster", schema: Object.entries(WINDOW_FIELDS).map(windowRow) },
@@ -942,7 +972,7 @@ if (!customElements.get("thitronik-card")) {
   window.customCards.push({
     type: "thitronik-card",
     name: "Thitronik Fahrzeugkarte",
-    description: "Verriegelung, Alarmanlage, Zündung, Türen und Fenster am gezeichneten Fahrzeug",
+    description: "Verriegelung, Alarmanlage, Zündung, Alarm, Türen und Fenster am gezeichneten Fahrzeug",
     preview: true,
   });
 }

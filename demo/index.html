@@ -43,11 +43,12 @@ customElements.define("ha-card", class extends HTMLElement {
 const prefix = (group, names) => Object.fromEntries(Object.keys(names).map((k) => [k, `binary_sensor.${group}_${k}`]));
 const config = {
   type: "custom:thitronik-card",
-  ...prefix("status", STATUS), door_any: "binary_sensor.door_any",
+  ...prefix("status", STATUS), gas_alarm: "binary_sensor.gas_alarm", door_any: "binary_sensor.door_any",
   doors: prefix("door", DOORS), windows: prefix("window", WINDOWS), batteries: prefix("battery", WINDOWS),
 };
 const names = {
   ...Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [config[k], v.name])),
+  [config.gas_alarm]: "Gasalarm",
   [config.door_any]: "Tür (Sammelmeldung)",
   ...Object.fromEntries(Object.entries(DOORS).map(([k, v]) => [config.doors[k], v])),
   ...Object.fromEntries(Object.entries(WINDOWS).map(([k, v]) => [config.windows[k], v])),
@@ -59,11 +60,13 @@ const batteries = (v) => Object.fromEntries(Object.values(config.batteries).map(
 const noDoor = Object.fromEntries(Object.values(config.doors).map((id) => [id, "unavailable"]));
 const PRESETS = {
   geparkt: parked,
-  offen: { ...all("on"), ...batteries("off"), [config.locked]: "off", [config.armed]: "off" },
+  offen: { ...all("on"), ...batteries("off"), [config.locked]: "off", [config.armed]: "off", [config.alarm]: "off", [config.gas_alarm]: "off" },
   fenster: { ...parked, ...Object.fromEntries(Object.values(config.windows).map((id) => [id, "on"])) },
   batterie: { ...parked, ...batteries("on"), [config.windows.left_middle]: "on", [config.windows.right_rear]: "on", [config.windows.rear_right]: "on" },
   sammelmeldung: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", ...noDoor, [config.doors.sliding]: "off" },
   schiebetuer: { ...parked, [config.locked]: "off", [config.armed]: "off", [config.door_any]: "on", [config.doors.sliding]: "on" },
+  alarm: { ...parked, [config.alarm]: "on", [config.door_any]: "on", [config.doors.sliding]: "on" },
+  gasalarm: { ...parked, [config.gas_alarm]: "on" },
   getrennt: all("unavailable"),
 };
 

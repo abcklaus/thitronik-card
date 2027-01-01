@@ -21,7 +21,7 @@ const done = () => {
 };
 
 try {
-  const { DOORS, WINDOWS, readState, resolveDoors, computeModel } = await import("../thitronik-card.js");
+  const { DOORS, WINDOWS, readState, resolveDoors, resolveAlarm, computeModel } = await import("../thitronik-card.js");
   const st = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { entity_id: k, state: v, attributes: {} }]));
   const own = { driver: "b.d", passenger: "b.p", sliding: "b.s", rear: "b.r" };
   const doors = (cfg, states) => resolveDoors({ door_any: "b.any", doors: cfg }, st(states));
@@ -70,12 +70,12 @@ try {
   // --- Darstellung
   const stage = document.getElementById("stage");
   const full = {
-    locked: "s.l", armed: "s.a", ignition: "s.i", door_any: "b.any",
+    locked: "s.l", armed: "s.a", ignition: "s.i", alarm: "s.x", gas_alarm: "s.g", door_any: "b.any",
     doors: own, windows: Object.fromEntries(Object.keys(WINDOWS).map((k) => [k, `w.${k}`])),
   };
   const parts = [...Object.keys(DOORS).map((k) => [`doors.${k}`, own[k]]), ...Object.keys(WINDOWS).map((k) => [`windows.${k}`, `w.${k}`])];
   const all = (over = {}) => st({
-    "s.l": "on", "s.a": "on", "s.i": "off", "b.any": "off",
+    "s.l": "on", "s.a": "on", "s.i": "off", "s.x": "off", "s.g": "off", "b.any": "off",
     ...Object.fromEntries(parts.map(([, e]) => [e, "off"])), ...over,
   });
   const make = (cfg, states) => {
@@ -101,7 +101,7 @@ try {
     const c = make(full, all());
     let got = [];
     c.addEventListener("hass-more-info", (e) => got.push(e.detail.entityId));
-    for (const [p, e] of [...parts, ["locked", "s.l"], ["armed", "s.a"], ["ignition", "s.i"]]) {
+    for (const [p, e] of [...parts, ["locked", "s.l"], ["armed", "s.a"], ["ignition", "s.i"], ["alarm", "s.x"]]) {
       const t = c.shadowRoot.querySelector(`[data-target="${p}"]`);
       got = [];
       t.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
@@ -155,6 +155,49 @@ try {
     const set = (v) => colors(make(full, all({ "s.l": v, "s.a": v, "s.i": v })));
     eq([set("on"), set("off"), set("unavailable")], [["open", "open", "ign"], ["ok", "ok", "none"], ["none", "none", "none"]]);
   });
+  await test("Alarm: alle Kombinationen beider Sensoren", () => {
+    // Zeile: Alarm, Spalte: Gasalarm. "-" heißt nicht eingetragen.
+    const values = ["on", "off", "unavailable", "-"];
+    const table = values.map((a) => values.map((g) => resolveAlarm(
+      { alarm: a === "-" ? undefined : "s.x", gas_alarm: g === "-" ? "" : "s.g" }, st({ "s.x": a, "s.g": g }))));
+    eq(table.map((row) => row.map((r) => r.state)), [
+      ["on", "on", "on", "on"],
+      ["on", "off", "unknown", "off"],
+      ["on", "unknown", "unknown", "unknown"],
+      ["on", "off", "unknown", "unknown"],
+    ]);
+    eq(table.map((row) => row.map((r) => r.entity)), [
+      ["s.x", "s.x", "s.x", "s.x"],
+      ["s.g", "s.x", "s.x", "s.x"],
+      ["s.g", "s.x", "s.x", "s.x"],
+      ["s.g", "s.g", "s.g", null],
+    ]);
+    eq([table[0][0], table[0][1], table[1][0], table[1][1], table[1][2]].map((r) => r.label),
+      ["Alarm: aktiv, auch Gasalarm", "Alarm: aktiv", "Alarm: Gasalarm", "Alarm: nicht aktiv", "Alarm: unbekannt"]);
+  });
+  await test("Alarm: rot mit Strahlen, sonst grau ohne; Text folgt auch bei laufendem Alarm", () => {
+    const c = make(full, all());
+    const seen = [];
+    const look = (over) => {
+      c.hass = { states: all(over) };
+      const part = q(c, "alarm"), css = getComputedStyle(part);
+      const color = ["open", "none"].find((n) => css.getPropertyValue(`--c-${n}`).trim() === css.getPropertyValue("--c").trim());
+      const drawn = [...part.querySelectorAll(".i-on, .i-off")].filter((n) => getComputedStyle(n).display !== "none").map((n) => n.getAttribute("class"));
+      seen.push([color, ...drawn, part.querySelector(".target").getAttribute("aria-label")]);
+    };
+    look({}); look({ "s.x": "on" }); look({ "s.x": "on", "s.g": "on" }); look({ "s.g": "on" }); look({ "s.x": "unknown" });
+    eq(seen, [["none", "i-off", "Alarm: nicht aktiv"], ["open", "i-on", "Alarm: aktiv"], ["open", "i-on", "Alarm: aktiv, auch Gasalarm"],
+      ["open", "i-on", "Alarm: Gasalarm"], ["none", "i-off", "Alarm: unbekannt"]]);
+  });
+  await test("Kopfzeile: vier Symbole in einer Zeile, auch bei 300 px", () => {
+    stage.style.width = "300px";
+    const c = make(full, all());
+    const boxes = [...c.shadowRoot.querySelectorAll(".status .target")].map((n) => n.getBoundingClientRect());
+    const card = c.getBoundingClientRect();
+    stage.style.width = "360px";
+    eq([boxes.length, new Set(boxes.map((b) => b.top)).size, boxes.every((b) => b.width === 64),
+      boxes[0].left >= card.left && boxes[3].right <= card.right, boxes.every((b, i) => !i || b.left >= boxes[i - 1].right)], [4, 1, true, true, true]);
+  });
   await test("Zündschloss: ein und aus haben eigene Zeichnungen", () => {
     const drawn = (v) => [...q(make(full, all({ "s.i": v })), "ignition").querySelectorAll(".i-on, .i-off")]
       .filter((n) => getComputedStyle(n).display !== "none").map((n) => n.getAttribute("class"));
@@ -163,8 +206,8 @@ try {
   await test("Konfigurationsfehler werden gemeldet, leere Werte nicht", () => {
     const c = document.createElement("thitronik-card");
     const bad = (cfg) => { try { c.setConfig(cfg); return false; } catch { return true; } };
-    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof_front: 3 } }), bad({ batteries: { dach: "b.x" } }),
-      bad({ windows: { roof: "b.x" } }), bad({ doors: null, windows: { roof: null, left_rear: "" }, batteries: { roof: "" } })], [true, true, true, true, true, true, false]);
+    eq([bad(undefined), bad({ doors: "x" }), bad({ doors: { heck: "b.x" } }), bad({ windows: { roof_front: 3 } }), bad({ batteries: { dach: "b.x" } }), bad({ alarm: 3 }), bad({ gas_alarm: {} }),
+      bad({ windows: { roof: "b.x" } }), bad({ doors: null, windows: { roof: null, left_rear: "" }, batteries: { roof: "" } })], [true, true, true, true, true, true, true, true, false]);
   });
   await test("Kontext 'states': abonnieren, aktualisieren, abmelden", () => {
     stage.innerHTML = "";
@@ -183,12 +226,12 @@ try {
   });
   await test("Vorschlag und Editor-Schema", () => {
     const C = customElements.get("thitronik-card");
-    eq(C.getStubConfig({ states: st({ "binary_sensor.thitronik_tur": "off", "binary_sensor.thitronik_scharf": "on" }) }),
-      { armed: "binary_sensor.thitronik_scharf", door_any: "binary_sensor.thitronik_tur" });
+    eq(C.getStubConfig({ states: st({ "binary_sensor.thitronik_tur": "off", "binary_sensor.thitronik_scharf": "on", "binary_sensor.thitronik_alarm": "off", "binary_sensor.thitronik_gasalarm": "off" }) }),
+      { armed: "binary_sensor.thitronik_scharf", alarm: "binary_sensor.thitronik_alarm", gas_alarm: "binary_sensor.thitronik_gasalarm", door_any: "binary_sensor.thitronik_tur" });
     const f = C.getConfigForm();
     const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
     const labels = f.schema.flatMap(leaves).map((s) => f.computeLabel(s));
-    eq([labels.length, labels.filter(Boolean).length, new Set(labels).size], [26, 26, 26]);
+    eq([labels.length, labels.filter(Boolean).length, new Set(labels).size], [28, 28, 28]);
   });
   await test("Editor: Fenster und Batterie bilden 9 Paare", () => {
     const f = customElements.get("thitronik-card").getConfigForm();
@@ -216,7 +259,7 @@ try {
     };
     const leaves = (s) => (s.schema ? s.schema.flatMap(leaves) : [s]);
     const fields = f.schema.flatMap(leaves), where = f.schema.flatMap((s) => paths(s));
-    eq(new Set(where.map(String)).size, 26);
+    eq(new Set(where.map(String)).size, 28);
     fields.forEach((field, i) => {
       const expected = structuredClone(before);
       const [a, b] = where[i];
