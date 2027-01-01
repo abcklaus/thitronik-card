@@ -2,13 +2,13 @@
 <html lang="de">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vorschau: Thitronik-Karte</title>
+<title>Vorschau: Thitronik-Karten</title>
 <style>
   body { margin: 0; padding: 12px; font: 15px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--primary-text-color);
     --bg: #f0f2f4; --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #727272; }
   body.dark { --bg: #111; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; color-scheme: dark; }
   body.bare #panel { display: none; }
-  #stage { margin: 0 auto; max-width: 100%; }
+  #stage { margin: 0 auto; max-width: 100%; display: grid; gap: 12px; }
   #panel { max-width: 900px; margin: 16px auto; }
   fieldset { border: 1px solid #8886; border-radius: 8px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
   label { display: inline-flex; gap: 6px; align-items: center; }
@@ -19,6 +19,12 @@
   <fieldset><legend>Ansicht</legend>
     <label><input type="checkbox" id="dark"> Dunkel</label>
     <label>Breite <input type="range" id="width" min="300" max="1200"> <output id="w"></output></label>
+  </fieldset>
+  <fieldset><legend>Bedienkarte</legend>
+    <label><input type="checkbox" id="reject"> Kommandos ablehnen</label>
+    <label><input type="checkbox" id="show_locked" checked> Verriegeln zeigen</label>
+    <label><input type="checkbox" id="show_armed" checked> Schärfen zeigen</label>
+    <span>Letzter Aufruf: <b id="call">–</b></span>
   </fieldset>
   <fieldset id="entities"><legend>Zustände</legend></fieldset>
   <p>Angetippt: <b id="info">–</b></p>
@@ -66,11 +72,33 @@ let values = { ...(PRESETS[params.get("szene")] ?? PRESETS.geparkt) };
 const $ = (id) => document.getElementById(id);
 const card = document.createElement("thitronik-card");
 card.setConfig(config);
-$("stage").append(card);
+const control = document.createElement("thitronik-control-card");
+const configureControl = () => control.setConfig({
+  type: "custom:thitronik-control-card",
+  show_locked: $("show_locked").checked, show_armed: $("show_armed").checked,
+  locked: config.locked, locked_switch: "switch.locked", armed: config.armed, armed_switch: "switch.armed",
+});
+configureControl();
+// ?karte=fahrzeug oder ?karte=bedienung zeigt nur eine der beiden Karten.
+if (params.get("karte") !== "bedienung") $("stage").append(card);
+if (params.get("karte") !== "fahrzeug") $("stage").append(control);
+
+// Verhält sich wie die Anlage: Bestätigung nach 1,5 s, Verriegeln schärft mit, Entriegeln entschärft mit.
+const callService = async (domain, service, { entity_id }) => {
+  $("call").textContent = `${domain}.${service} ${entity_id}`;
+  if ($("reject").checked) return;
+  setTimeout(() => {
+    const state = service === "turn_on" ? "on" : "off";
+    values[config.armed] = state;
+    if (entity_id === "switch.locked") values[config.locked] = state;
+    push();
+  }, 1500);
+};
 
 const selects = {};
 const push = () => {
-  card.hass = { states: Object.fromEntries(Object.entries(values).map(([id, state]) => [id, { entity_id: id, state, attributes: {} }])) };
+  const states = Object.fromEntries(Object.entries(values).map(([id, state]) => [id, { entity_id: id, state, attributes: {} }]));
+  card.hass = control.hass = { states, callService };
   for (const [id, el] of Object.entries(selects)) el.value = values[id];
 };
 for (const [id, name] of Object.entries(names)) {
@@ -91,6 +119,7 @@ for (const [name, preset] of Object.entries(PRESETS)) {
 const size = (w) => { $("stage").style.width = `${w}px`; $("width").value = w; $("w").textContent = `${w} px`; };
 $("width").oninput = (e) => size(e.target.value);
 $("dark").onchange = (e) => document.body.classList.toggle("dark", e.target.checked);
+$("show_locked").onchange = $("show_armed").onchange = configureControl;
 card.addEventListener("hass-more-info", (e) => { $("info").textContent = names[e.detail.entityId]; });
 
 size(params.get("breite") ?? 420);

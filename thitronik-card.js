@@ -1,6 +1,7 @@
 /**
- * thitronik-card – Fahrzeugstatus einer Thitronik WiPro III als Home-Assistant-Karte.
- * Reine Anzeige: Es wird nichts geschaltet.
+ * Zwei Home-Assistant-Karten für eine Thitronik WiPro III:
+ *   thitronik-card          Fahrzeugstatus, reine Anzeige
+ *   thitronik-control-card  Schieber zum Verriegeln und Schärfen
  */
 
 /* ------------------------------------------------------------------ Teile */
@@ -349,16 +350,30 @@ const statusIcon = (id) => `
     <svg viewBox="0 0 48 48" aria-hidden="true">${ICONS[id]}</svg><span class="q" aria-hidden="true">?</span>
   </div></div>`;
 
-const CSS = `
-:host { display: block; }
-ha-card { overflow: hidden; }
-.box { container-type: inline-size; }
-.grid {
+// Farben und Symbole, für beide Karten gleich.
+const SHARED_CSS = `
+:host {
+  display: block;
   --c-open: var(--error-color, #db4437);
   --c-maybe: var(--warning-color, #ffa600);
   --c-ok: var(--success-color, #43a047);
   --c-none: var(--secondary-text-color, #727272);
   --c-ign: var(--amber-color, #ffc107);
+}
+.i-on, .i-off { display: none; }
+[data-state=on] .i-on, [data-state=off] .i-off, [data-state=unknown] .i-off { display: inline; }
+.q { display: none; position: absolute; inset: 0; text-align: center; font: 700 38px/64px sans-serif; }
+[data-state=unknown] .q { display: block; }
+.line { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.fill { fill: currentColor; } .dim { opacity: .4; }
+.cut { fill: var(--card-background-color, #fff); }
+.cut-line { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+`;
+
+const CSS = `${SHARED_CSS}
+ha-card { overflow: hidden; }
+.box { container-type: inline-size; }
+.grid {
   display: grid; gap: 12px 8px; padding: 14px 12px;
   grid-template-columns: 1.25fr 1fr;
   grid-template-areas: "status status" "left left" "right right" "rear roof";
@@ -382,16 +397,8 @@ ha-card { overflow: hidden; }
 .status[data-part=locked][data-state=on], .status[data-part=armed][data-state=on] { --c: var(--c-open); }
 .status[data-part=locked][data-state=off], .status[data-part=armed][data-state=off] { --c: var(--c-ok); }
 .status[data-part=ignition][data-state=on] { --c: var(--c-ign); }
-.i-on, .i-off { display: none; }
-[data-state=on] .i-on, [data-state=off] .i-off, [data-state=unknown] .i-off { display: inline; }
 .status[data-state=unknown] svg { opacity: .22; }
 .status[data-state=unknown] .target { background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent); }
-.q { display: none; position: absolute; inset: 0; text-align: center; font: 700 38px/64px sans-serif; }
-[data-state=unknown] .q { display: block; }
-.line { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.fill { fill: currentColor; } .dim { opacity: .4; }
-.cut { fill: var(--card-background-color, #fff); }
-.cut-line { fill: none; stroke: var(--card-background-color, #fff); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Fahrzeug */
 .body, .panel { fill: #f4f5f6; stroke: #8b9095; stroke-width: 1.2; }
@@ -454,6 +461,23 @@ const TEMPLATE = `<style>${CSS}</style>
 
 /* ------------------------------------------------------------------ Karte */
 
+/** Abonniert einen Kontext des HA-Frontends. Gibt die Funktion zum Abmelden zurück. */
+function requestContext(element, name, onValue) {
+  let stop;
+  const request = new Event("context-request", { bubbles: true, composed: true, cancelable: true });
+  request.context = name;
+  request.subscribe = true;
+  request.callback = (value, unsubscribe) => {
+    stop = unsubscribe;
+    onValue(value);
+  };
+  element.dispatchEvent(request);
+  return () => stop?.();
+}
+
+const suggest = (hass, domain, key) =>
+  SUGGESTIONS[key].map((s) => `${domain}.thitronik_${s}`).find((id) => hass?.states?.[id]);
+
 const SUGGESTIONS = {
   locked: ["verriegelt"],
   armed: ["scharf"],
@@ -501,16 +525,11 @@ class ThitronikCard extends HTMLElement {
 
   // Home Assistant stellt die Zustände über den Kontext "states" bereit …
   connectedCallback() {
-    const request = new Event("context-request", { bubbles: true, composed: true, cancelable: true });
-    request.context = "states";
-    request.subscribe = true;
-    request.callback = (states, unsubscribe) => {
-      this._unsubscribe = unsubscribe;
+    this._unsubscribe = requestContext(this, "states", (states) => {
       this._fromContext = true;
       this._states = states;
       this._update();
-    };
-    this.dispatchEvent(request);
+    });
     this._update();
   }
 
@@ -567,8 +586,8 @@ class ThitronikCard extends HTMLElement {
 
   static getStubConfig(hass) {
     const config = {};
-    for (const [key, suffixes] of Object.entries(SUGGESTIONS)) {
-      const entity = suffixes.map((s) => `binary_sensor.thitronik_${s}`).find((id) => hass?.states?.[id]);
+    for (const key of Object.keys(SUGGESTIONS)) {
+      const entity = suggest(hass, "binary_sensor", key);
       if (entity) config[key] = entity;
     }
     return config;
@@ -606,6 +625,317 @@ class ThitronikCard extends HTMLElement {
   }
 }
 
+/* ------------------------------------------------------------ Bedienkarte */
+
+const SLIDERS = {
+  locked: {
+    switchLabel: "Schalter zum Verriegeln",
+    action: { on: "Verriegeln", off: "Entriegeln" },
+    busy: { on: "Wird verriegelt …", off: "Wird entriegelt …" },
+  },
+  armed: {
+    switchLabel: "Schalter zum Schärfen",
+    action: { on: "Schärfen", off: "Entschärfen" },
+    busy: { on: "Wird geschärft …", off: "Wird entschärft …" },
+  },
+};
+
+const TRIGGER_AT = 0.9; // Anteil des Wegs, ab dem Loslassen auslöst
+
+const CONTROL_CSS = `${SHARED_CSS}
+.sliders { display: grid; gap: 12px; padding: 14px 12px; max-width: 560px; margin: 0 auto; }
+.empty { margin: 0; text-align: center; color: var(--secondary-text-color, #727272); }
+.slider { --c: var(--c-none); --knob: 64px; padding: 4px; border-radius: 36px;
+  background: color-mix(in srgb, var(--c) 18%, transparent); transition: background .3s; }
+.slider[data-state=on] { --c: var(--c-open); }
+.slider[data-state=off] { --c: var(--c-ok); }
+.slider[hidden], .empty[hidden] { display: none; }
+.rail { position: relative; height: var(--knob); }
+.text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 16px; line-height: 1.2; font-weight: 500; color: var(--primary-text-color, #212121); user-select: none; -webkit-user-select: none; }
+.text span { flex: 1; }
+[data-side=left] .text { padding-left: var(--knob); }
+[data-side=right] .text { padding-right: var(--knob); }
+[data-side=middle] .text { gap: var(--knob); }
+[data-phase=drag] .text { opacity: var(--fade); }
+.knob { position: absolute; top: 0; left: calc(var(--pos) * (100% - var(--knob))); width: var(--knob); height: var(--knob);
+  border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--c); box-shadow: 0 1px 4px #0006;
+  cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  outline: none; transition: left .25s ease, background .3s; }
+.knob svg { width: 40px; height: 40px; }
+.knob .cut { fill: var(--c); } .knob .cut-line { stroke: var(--c); }
+.knob[aria-disabled=true] { cursor: default; }
+.knob:focus-visible { box-shadow: 0 0 0 3px var(--card-background-color, #fff), 0 0 0 6px var(--primary-color, #03a9f4); }
+[data-state=unknown] .knob svg { opacity: .3; }
+[data-phase=drag] .knob { cursor: grabbing; transition: none; }
+[data-phase=pending] .knob { animation: pulse 1.1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .slider, .knob { transition: none; } [data-phase=pending] .knob { animation: none; opacity: .6; } }
+`;
+
+const CONTROL_TEMPLATE = `<style>${CONTROL_CSS}</style>
+<ha-card><div class="sliders">
+  <p class="empty">Kein Schieber ausgewählt</p>
+  ${Object.keys(SLIDERS).map((id) => `
+  <div class="slider" data-slider="${id}"><div class="rail">
+    <div class="text" role="status"></div>
+    <div class="knob" role="switch"><svg viewBox="0 0 48 48" aria-hidden="true">${ICONS[id]}</svg><span class="q" aria-hidden="true">?</span></div>
+  </div></div>`).join("")}
+</div></ha-card>`;
+
+/**
+ * Ein Schieber. Die Ruhelage ist der bestätigte Zustand: rechts ein, links aus.
+ * Phasen: idle    ruht
+ *         drag    wird gezogen
+ *         ready   per Pfeiltaste vorgelegt, Enter löst aus
+ *         pending Kommando gesendet, Bestätigung steht aus
+ *         failed  nicht bestätigt, Meldung sichtbar
+ */
+class Slider {
+  constructor(id, root, send) {
+    this.id = id;
+    this.root = root;
+    this.send = send;
+    this.rail = root.querySelector(".rail");
+    this.text = root.querySelector(".text");
+    this.knob = root.querySelector(".knob");
+    this.state = null;
+    this.hasSwitch = false;
+    this.phase = "idle";
+
+    this.knob.addEventListener("pointerdown", (ev) => this._start(ev));
+    this.knob.addEventListener("pointermove", (ev) => this._move(ev));
+    this.knob.addEventListener("pointerup", (ev) => this._end(ev));
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      this.knob.addEventListener(type, (ev) => ev.pointerId === this._drag?.pointer && this.reset());
+    }
+    this.knob.addEventListener("keydown", (ev) => this._key(ev));
+    this.knob.addEventListener("blur", () => this.phase === "ready" && this.reset());
+    this.render();
+  }
+
+  get target() {
+    return this.state === "on" ? "off" : "on";
+  }
+
+  get enabled() {
+    return this.state !== null && this.hasSwitch && this.phase !== "pending";
+  }
+
+  /** Neuer bestätigter Zustand. Jeder Wechsel beendet, was gerade läuft. */
+  update(state, hasSwitch) {
+    if (state === this.state && hasSwitch === this.hasSwitch) return;
+    this.state = state;
+    this.hasSwitch = hasSwitch;
+    this.reset();
+  }
+
+  reset() {
+    this._enter("idle");
+  }
+
+  _enter(phase) {
+    clearTimeout(this._timer);
+    this._drag = null;
+    this.phase = phase;
+    this.render();
+  }
+
+  _start(ev) {
+    if (!this.enabled || !ev.isPrimary || ev.button !== 0) return;
+    this._enter("drag");
+    this._drag = { pointer: ev.pointerId, x: ev.clientX, share: 0 };
+    this.render();
+    this.knob.setPointerCapture(ev.pointerId);
+  }
+
+  _move(ev) {
+    if (ev.pointerId !== this._drag?.pointer) return;
+    const way = this.rail.clientWidth - this.knob.offsetWidth;
+    const moved = (ev.clientX - this._drag.x) * (this.target === "on" ? 1 : -1);
+    this._drag.share = way > 0 ? Math.min(1, Math.max(0, moved / way)) : 0;
+    this.render();
+  }
+
+  _end(ev) {
+    if (ev.pointerId !== this._drag?.pointer) return;
+    this._move(ev);
+    if (this._drag.share >= TRIGGER_AT) this._fire();
+    else this.reset();
+  }
+
+  _key(ev) {
+    if (!this.enabled || this.phase === "drag" || ev.repeat) return;
+    if (ev.key === (this.target === "on" ? "ArrowRight" : "ArrowLeft")) this._enter("ready");
+    else if (this.phase !== "ready") return;
+    else if (ev.key === "Enter" || ev.key === " ") this._fire();
+    else if (["Escape", "ArrowLeft", "ArrowRight"].includes(ev.key)) this.reset();
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+
+  async _fire() {
+    this._enter("pending");
+    const timer = (this._timer = setTimeout(() => this._fail(), ThitronikControlCard.CONFIRM_MS));
+    try {
+      await this.send(this.target);
+    } catch {
+      // Nur melden, wenn noch dasselbe Kommando läuft.
+      if (this.phase === "pending" && this._timer === timer) this._fail();
+    }
+  }
+
+  _fail() {
+    this._enter("failed");
+    this._timer = setTimeout(() => this.reset(), ThitronikControlCard.NOTICE_MS);
+  }
+
+  render() {
+    const { id, state, phase, target } = this;
+    const rest = state === null ? 0.5 : state === "on" ? 1 : 0;
+    const share = phase === "drag" ? this._drag?.share ?? 0 : phase === "pending" || phase === "ready" ? 1 : 0;
+    const pos = state === null ? rest : rest + share * (target === "on" ? 1 : -1);
+    this.root.dataset.state = state ?? "unknown";
+    this.root.dataset.phase = phase;
+    // Beim Ziehen bleibt der Text stehen und verblasst, sonst steht er neben dem Griff.
+    this.root.dataset.side = state === null ? "middle" : (phase === "drag" ? rest : pos) === 1 ? "right" : "left";
+    this.root.style.setProperty("--pos", pos);
+    this.root.style.setProperty("--fade", 1 - share);
+
+    const html = this._text();
+    if (html !== this._shownText) this.text.innerHTML = this._shownText = html;
+    const name = STATUS[id];
+    this.knob.setAttribute("aria-checked", String(state === "on"));
+    this.knob.setAttribute("aria-label", `${name.name}: ${state ? name[state] : STATE_TEXT.unknown}`);
+    this.knob.setAttribute("aria-disabled", String(!this.enabled));
+    this.knob.setAttribute("tabindex", "0");
+  }
+
+  _text() {
+    const action = SLIDERS[this.id].action[this.target];
+    if (this.state === null) return "<span>Zustand</span> <span>unbekannt</span>";
+    if (!this.hasSwitch) return "Kein Schalter zugeordnet";
+    if (this.phase === "pending") return SLIDERS[this.id].busy[this.target];
+    if (this.phase === "failed") return "Nicht bestätigt";
+    if (this.phase === "ready") return `${action}: Enter drücken`;
+    return this.target === "on" ? `${action} ›` : `‹ ${action}`;
+  }
+}
+
+class ThitronikControlCard extends HTMLElement {
+  static CONFIRM_MS = 10000; // Die Firmware versucht es bis zu 8 s lang.
+  static NOTICE_MS = 5000;
+
+  constructor() {
+    super();
+    this._config = {};
+    this.attachShadow({ mode: "open" }).innerHTML = CONTROL_TEMPLATE;
+    this._sliders = Object.keys(SLIDERS).map(
+      (id) => new Slider(id, this.shadowRoot.querySelector(`[data-slider="${id}"]`), (target) => this._send(id, target))
+    );
+  }
+
+  setConfig(config) {
+    validateControlConfig(config);
+    this._config = config;
+    for (const slider of this._sliders) {
+      slider.root.hidden = config[`show_${slider.id}`] !== true;
+      slider.reset();
+    }
+    this.shadowRoot.querySelector(".empty").hidden = this._sliders.some((slider) => !slider.root.hidden);
+    this._update();
+  }
+
+  connectedCallback() {
+    this._unsubscribe = [
+      requestContext(this, "states", (states) => {
+        this._fromContext = true;
+        this._states = states;
+        this._update();
+      }),
+      requestContext(this, "hassApi", (api) => (this._api = api)),
+    ];
+  }
+
+  disconnectedCallback() {
+    this._unsubscribe?.forEach((stop) => stop());
+    this._unsubscribe = undefined;
+    this._fromContext = false;
+    this._api = undefined;
+    this._sliders.forEach((slider) => slider.reset());
+  }
+
+  // Für Versionen ohne Kontext.
+  set hass(hass) {
+    this._hass = hass;
+    if (this._fromContext || hass?.states === this._states) return;
+    this._states = hass?.states;
+    this._update();
+  }
+
+  /** Angezeigt wird nur der Binärsensor: Der Schalter zeigt schon vor der Bestätigung den Zielzustand. */
+  _update() {
+    for (const slider of this._sliders) {
+      slider.update(readState(this._states, this._config[slider.id]), Boolean(this._config[`${slider.id}_switch`]));
+    }
+  }
+
+  async _send(id, target) {
+    const api = this._api ?? this._hass;
+    await api.callService("switch", `turn_${target}`, { entity_id: this._config[`${id}_switch`] });
+  }
+
+  getCardSize() {
+    return 2 * Math.max(1, this._sliders.filter((slider) => !slider.root.hidden).length);
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  static getStubConfig(hass) {
+    const config = { show_locked: true, show_armed: true };
+    for (const id of Object.keys(SLIDERS)) {
+      const sensor = suggest(hass, "binary_sensor", id);
+      const control = suggest(hass, "switch", id);
+      if (sensor) config[id] = sensor;
+      if (control) config[`${id}_switch`] = control;
+    }
+    return config;
+  }
+
+  static getConfigForm() {
+    const entity = (name, label, domain) => ({ name, label, selector: { entity: { filter: { domain } } } });
+    return {
+      schema: Object.entries(SLIDERS).flatMap(([id, { action, switchLabel }]) => [
+        { name: `show_${id}`, label: `Schieber ${action.on}/${action.off} anzeigen`, selector: { boolean: {} } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            entity(id, `Sensor ${STATUS[id].name}`, "binary_sensor"),
+            entity(`${id}_switch`, switchLabel, "switch"),
+          ],
+        },
+      ]),
+      computeLabel: (schema) => schema.label,
+      assertConfig: validateControlConfig,
+    };
+  }
+}
+
+function validateControlConfig(config) {
+  if (!config || typeof config !== "object") throw new Error("Ungültige Konfiguration");
+  for (const id of Object.keys(SLIDERS)) {
+    for (const key of [id, `${id}_switch`]) {
+      if (config[key] != null && typeof config[key] !== "string") throw new Error(`${key}: Entitäts-ID erwartet`);
+    }
+    const show = config[`show_${id}`];
+    if (show != null && typeof show !== "boolean") throw new Error(`show_${id}: true oder false erwartet`);
+  }
+}
+
 if (!customElements.get("thitronik-card")) {
   customElements.define("thitronik-card", ThitronikCard);
   window.customCards = window.customCards || [];
@@ -613,6 +943,17 @@ if (!customElements.get("thitronik-card")) {
     type: "thitronik-card",
     name: "Thitronik Fahrzeugkarte",
     description: "Verriegelung, Alarmanlage, Zündung, Türen und Fenster am gezeichneten Fahrzeug",
+    preview: true,
+  });
+}
+
+if (!customElements.get("thitronik-control-card")) {
+  customElements.define("thitronik-control-card", ThitronikControlCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "thitronik-control-card",
+    name: "Thitronik Bedienkarte",
+    description: "Verriegeln und Schärfen per Schieber, geschützt vor versehentlichem Antippen",
     preview: true,
   });
 }

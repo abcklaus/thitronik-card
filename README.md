@@ -1,8 +1,11 @@
-# Thitronik-Fahrzeugkarte für Home Assistant
+# Thitronik-Karten für Home Assistant
 
-Zeigt den Zustand einer Thitronik WiPro III am gezeichneten Fahrzeug: verriegelt, scharf, Zündung,
-vier Türen, sieben Fenster und zwei Dachluken. Die Daten liefert
-[esphome-thitronik](https://github.com/abcklaus/esphome-thitronik). Die Karte zeigt nur an, sie schaltet nichts.
+Zwei Karten für eine Thitronik WiPro III. Die Daten liefert
+[esphome-thitronik](https://github.com/abcklaus/esphome-thitronik).
+
+- **Fahrzeugkarte:** zeigt den Zustand am gezeichneten Fahrzeug: verriegelt, scharf, Zündung, vier Türen,
+  sieben Fenster und zwei Dachluken. Sie zeigt nur an, sie schaltet nichts.
+- **[Bedienkarte](#bedienkarte):** verriegelt und schärft per Schieber.
 
 ![Karte mit offener Schiebetür](https://raw.githubusercontent.com/abcklaus/thitronik-card/main/docs/schiebetuer.png)
 
@@ -25,8 +28,8 @@ Der Knopf öffnet das Repository direkt in Home Assistant. Von Hand geht es so:
 2. `https://github.com/abcklaus/thitronik-card` mit dem Typ **Dashboard** hinzufügen.
 3. Die Karte herunterladen und den Browser neu laden.
 
-Danach das Dashboard bearbeiten und die Karte **Thitronik Fahrzeugkarte** hinzufügen. Die Ressource
-wird automatisch eingetragen, außer bei Ressourcen in YAML.
+Danach das Dashboard bearbeiten und die Karte **Thitronik Fahrzeugkarte** oder
+**Thitronik Bedienkarte** hinzufügen. Die Ressource wird automatisch eingetragen, außer bei Ressourcen in YAML.
 
 <details>
 <summary>Ohne HACS oder Marketplace</summary>
@@ -39,7 +42,7 @@ Vor einem Wechsel zu HACS oder Marketplace diese Ressource und die Datei entfern
 
 </details>
 
-## Konfiguration
+## Fahrzeugkarte
 
 Alles lässt sich im visuellen Editor einstellen, jedes Fenster dort zusammen mit seiner Batterie.
 Alle Angaben sind optional.
@@ -73,7 +76,7 @@ batteries:                                   # Batteriesensoren, Schlüssel wie 
 - **Fenster zuordnen:** jedes Fenster einmal öffnen und nachsehen, welcher Sensor reagiert.
 - Die **Binärsensoren** verwenden, nicht die gleichnamigen Schalter. Nur sie zeigen bestätigte Zustände.
 
-## Darstellung
+### Darstellung
 
 | Aussehen | Bedeutung |
 |---|---|
@@ -105,13 +108,45 @@ Die Anlage meldet nur, dass *irgendeine* Tür offen ist. Daraus folgt:
 Laut Protokoll ist die Sammelmeldung an Seiten- und Beifahrertür nachgewiesen. Fahrer- und Hecktür
 bitte am Fahrzeug prüfen: Meldet die Anlage sie nicht, würde Regel 2 sie fälschlich als geschlossen zeigen.
 
+## Bedienkarte
+
+![Bedienkarte mit zwei Schiebern](https://raw.githubusercontent.com/abcklaus/thitronik-card/main/docs/bedienkarte.png)
+
+| Schieber | nach rechts | nach links |
+|---|---|---|
+| Schloss | verriegeln | entriegeln |
+| Schild | schärfen | entschärfen |
+
+Der Griff liegt auf der Seite des aktuellen Zustands: rechts und rot bei verriegelt oder scharf, links und grün bei
+entriegelt oder entschärft. Ausgelöst wird erst, wenn er fast ganz zur anderen Seite gezogen und dort losgelassen
+wird. Antippen bewirkt nichts.
+
+```yaml
+type: custom:thitronik-control-card
+show_locked: true                            # Schieber Verriegeln/Entriegeln anzeigen
+show_armed: true                             # Schieber Schärfen/Entschärfen anzeigen
+locked: binary_sensor.thitronik_verriegelt   # bestätigter Zustand
+locked_switch: switch.thitronik_verriegelt   # sendet das Kommando
+armed: binary_sensor.thitronik_scharf
+armed_switch: switch.thitronik_scharf
+```
+
+- Alles lässt sich im visuellen Editor einstellen. Ohne `show_…: true` bleibt ein Schieber ausgeblendet.
+- **Verriegeln schärft mit, Entriegeln entschärft mit.** Das macht die Anlage, der zweite Schieber wandert dann von
+  selbst. Schärfen und Entschärfen lassen die Verriegelung unverändert.
+- Nach dem Auslösen pulsiert der Griff, bis der Binärsensor den neuen Zustand meldet. Geschieht das nicht
+  innerhalb von 10 s, gleitet er zurück und „Nicht bestätigt“ erscheint.
+- Ist der Zustand unbekannt, steht der Griff grau in der Mitte und ist gesperrt.
+- Tastatur: Pfeiltaste legt den Griff vor, Enter löst aus, Escape bricht ab.
+- Wer das Dashboard bedienen darf, kann das Fahrzeug öffnen. Die Karte fragt keinen Code ab.
+
 ## Vorschau und Tests
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-- Vorschau ohne Anlage: <http://127.0.0.1:8765/demo/>
+- Vorschau beider Karten ohne Anlage: <http://127.0.0.1:8765/demo/>
 - Tests: <http://127.0.0.1:8765/tests/>
 
 ## Lizenz
